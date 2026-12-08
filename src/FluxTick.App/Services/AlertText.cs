@@ -19,9 +19,22 @@ public static class AlertText
     /// <returns>
     /// The condition and threshold, for example "Price above 100".
     /// </returns>
-    public static string Summary(AlertRule rule)
+    public static string Summary(AlertRule rule) => Summary(rule, rule.Threshold.ToString("0.########", CultureInfo.InvariantCulture));
+
+    /// <summary>
+    /// Describes the condition of a rule with the threshold written by the caller.
+    /// </summary>
+    /// <param name="rule">
+    /// The rule.
+    /// </param>
+    /// <param name="number">
+    /// The threshold as it is to be shown.
+    /// </param>
+    /// <returns>
+    /// The condition and threshold, for example "Price above 100".
+    /// </returns>
+    public static string Summary(AlertRule rule, string number)
     {
-        var number = rule.Threshold.ToString("0.########", CultureInfo.InvariantCulture);
         return rule.Condition switch
         {
             // The label of a change condition ends in "(%)", which a sentence with the number does not need.
