@@ -10,7 +10,7 @@ using FluxTick.Core.Application;
 namespace FluxTick.App.ViewModels;
 
 /// <summary>
-/// One alert rule in a list, with the switches that change it.
+/// One alert rule in a list: a line that says what it waits for, its switch, and an editor that opens on demand.
 /// </summary>
 public sealed partial class AlertRuleItemViewModel : ObservableObject
 {
@@ -20,8 +20,8 @@ public sealed partial class AlertRuleItemViewModel : ObservableObject
     private readonly AlertsViewModel _owner;
 
     /// <summary>
-    /// The rule as it is saved. What is shown is compared with it, a change that is saved is written to it too, and the
-    /// switches are read from and written to it.
+    /// The rule as it is saved. What is typed in the editor is compared with it, a change that is saved is written to it
+    /// too, and the switch is read from and written to it.
     /// </summary>
     private readonly AlertRule _saved;
 
@@ -44,14 +44,18 @@ public sealed partial class AlertRuleItemViewModel : ObservableObject
         Id = rule.Id;
         Symbol = rule.Symbol;
         ProviderName = providerName;
-        SelectedCondition = rule.Condition;
-        ThresholdText = FormatThreshold(rule.Threshold);
+        ResetDraft();
     }
 
     /// <summary>
     /// Gets the id of the rule.
     /// </summary>
     public string Id { get; }
+
+    /// <summary>
+    /// Gets the instrument the rule watches.
+    /// </summary>
+    public AssetId AssetId => _saved.AssetId;
 
     /// <summary>
     /// Gets the symbol of the instrument the rule watches.
@@ -69,7 +73,24 @@ public sealed partial class AlertRuleItemViewModel : ObservableObject
     public IReadOnlyList<AlertCondition> Conditions { get; } = Enum.GetValues<AlertCondition>();
 
     /// <summary>
-    /// Gets or sets the condition of the rule.
+    /// Gets what the saved rule waits for, for example "Price above 100". The threshold is written as the editor writes it,
+    /// so that a very small one does not show as 0.
+    /// </summary>
+    public string Summary => AlertText.Summary(_saved, FormatThreshold(_saved.Threshold));
+
+    /// <summary>
+    /// Gets a value indicating whether the saved rule repeats.
+    /// </summary>
+    public bool IsRepeating => _saved.Repeat;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the editor of the rule is open.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool IsEditing { get; set; }
+
+    /// <summary>
+    /// Gets or sets the condition chosen in the editor. It only takes effect when it is saved.
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsDirty))]
@@ -79,7 +100,7 @@ public sealed partial class AlertRuleItemViewModel : ObservableObject
     public partial AlertCondition SelectedCondition { get; set; }
 
     /// <summary>
-    /// Gets or sets the threshold of the rule, as typed. It only takes effect when it is saved.
+    /// Gets or sets the threshold typed in the editor. It only takes effect when it is saved.
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsDirty))]
@@ -89,10 +110,23 @@ public sealed partial class AlertRuleItemViewModel : ObservableObject
     public partial string ThresholdText { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets a value indicating whether the condition or the threshold was changed and not saved yet. The threshold counts
-    /// as changed when the number is, not when it is written differently.
+    /// Gets or sets a value indicating whether the rule fires again after its condition stopped and came true again, as
+    /// chosen in the editor. It only takes effect when it is saved.
     /// </summary>
-    public bool IsDirty => SelectedCondition != _saved.Condition || !NumberText.TryParse(ThresholdText, out var typed) || typed != _saved.Threshold;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDirty))]
+    [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
+    public partial bool Repeat { get; set; }
+
+    /// <summary>
+    /// Gets a value indicating whether something in the editor was changed and not saved yet. The threshold counts as
+    /// changed when the number is, not when it is written differently.
+    /// </summary>
+    public bool IsDirty =>
+        SelectedCondition != _saved.Condition
+        || Repeat != _saved.Repeat
+        || !NumberText.TryParse(ThresholdText, out var typed)
+        || typed != _saved.Threshold;
 
     /// <summary>
     /// Gets a value indicating whether the rule cannot be saved as it is typed.
@@ -159,31 +193,40 @@ public sealed partial class AlertRuleItemViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Gets or sets a value indicating whether the rule fires again after its condition stopped and came true again. A
-    /// change is saved at once.
+    /// Opens the editor, or closes it and drops what was changed in it.
     /// </summary>
-    public bool Repeat
+    [RelayCommand]
+    private void Edit()
     {
-        get => _saved.Repeat;
-        set
+        if (IsEditing)
         {
-            if (_saved.Repeat != value)
-            {
-                _saved.Repeat = value;
-                OnPropertyChanged();
-                _owner.Change(Id, rule => rule.Repeat = value);
-            }
+            Cancel();
+        }
+        else
+        {
+            _owner.BeginEdit(this);
         }
     }
 
     /// <summary>
-    /// Saves the condition and the threshold that were changed. It cannot run while the threshold cannot be used with the
-    /// condition; the row says so.
+    /// Closes the editor and drops what was changed in it.
+    /// </summary>
+    [RelayCommand]
+    public void Cancel()
+    {
+        ResetDraft();
+        IsEditing = false;
+    }
+
+    /// <summary>
+    /// Saves what was changed in the editor and closes it. It cannot run while the threshold cannot be used with the
+    /// condition; the editor says so.
     /// </summary>
     [RelayCommand(CanExecute = nameof(CanSave))]
     private void Save()
     {
         var condition = SelectedCondition;
+        var repeat = Repeat;
         if (!TryGetThreshold(out var threshold))
         {
             return;
@@ -191,14 +234,29 @@ public sealed partial class AlertRuleItemViewModel : ObservableObject
 
         _saved.Condition = condition;
         _saved.Threshold = threshold;
+        _saved.Repeat = repeat;
         ThresholdText = FormatThreshold(threshold);
+        IsEditing = false;
+        OnPropertyChanged(nameof(Summary));
+        OnPropertyChanged(nameof(IsRepeating));
         OnPropertyChanged(nameof(IsDirty));
         SaveCommand.NotifyCanExecuteChanged();
         _owner.Change(Id, rule =>
         {
             rule.Condition = condition;
             rule.Threshold = threshold;
+            rule.Repeat = repeat;
         });
+    }
+
+    /// <summary>
+    /// Fills the editor with the saved rule.
+    /// </summary>
+    private void ResetDraft()
+    {
+        SelectedCondition = _saved.Condition;
+        ThresholdText = FormatThreshold(_saved.Threshold);
+        Repeat = _saved.Repeat;
     }
 
     /// <summary>
@@ -230,6 +288,49 @@ public sealed partial class AlertRuleItemViewModel : ObservableObject
     /// </returns>
     [RelayCommand]
     private Task DeleteAsync() => _owner.DeleteAsync(this);
+}
+
+/// <summary>
+/// The alert rules of one instrument in a list of rules.
+/// </summary>
+/// <param name="assetId">
+/// The instrument.
+/// </param>
+/// <param name="symbol">
+/// The symbol of the instrument.
+/// </param>
+/// <param name="providerName">
+/// The name of the data source that serves the instrument.
+/// </param>
+/// <param name="showHeader">
+/// Whether the instrument has to be named, which a list of one instrument does not need.
+/// </param>
+public sealed class AlertRuleGroupViewModel(AssetId assetId, string symbol, string providerName, bool showHeader)
+{
+    /// <summary>
+    /// Gets the instrument.
+    /// </summary>
+    public AssetId AssetId { get; } = assetId;
+
+    /// <summary>
+    /// Gets the symbol of the instrument.
+    /// </summary>
+    public string Symbol { get; } = symbol;
+
+    /// <summary>
+    /// Gets the name of the data source that serves the instrument, which tells apart instruments with the same symbol.
+    /// </summary>
+    public string ProviderName { get; } = providerName;
+
+    /// <summary>
+    /// Gets a value indicating whether the instrument has to be named above its rules.
+    /// </summary>
+    public bool ShowHeader { get; } = showHeader;
+
+    /// <summary>
+    /// Gets the rules of the instrument, in the order they were added.
+    /// </summary>
+    public ObservableCollection<AlertRuleItemViewModel> Items { get; } = [];
 }
 
 /// <summary>
@@ -282,6 +383,11 @@ public sealed partial class AlertsViewModel : LocalizedViewModel
     /// Gets the rules shown, in the order they were added.
     /// </summary>
     public ObservableCollection<AlertRuleItemViewModel> Items { get; } = [];
+
+    /// <summary>
+    /// Gets the rules shown, by instrument, in the order the first rule of each was added.
+    /// </summary>
+    public ObservableCollection<AlertRuleGroupViewModel> Groups { get; } = [];
 
     /// <summary>
     /// Gets the instrument the list is limited to, or <see langword="null"/> when it shows the rules of all.
@@ -429,8 +535,8 @@ public sealed partial class AlertsViewModel : LocalizedViewModel
     /// <param name="discardEdits">
     /// Whether what was typed and not saved is thrown away. Use it when a window is opened, so that it shows the saved
     /// rules and not what was left in it the last time. Otherwise a list that shows these rules already stays as it is,
-    /// so that what the user is typing is not lost when the settings change for another reason, for example because a
-    /// rule saved or fired.
+    /// and a list that has to be built again keeps the rules that did not change, so that what the user is typing is not
+    /// lost when the settings change for another reason, for example because another rule was added or deleted.
     /// </param>
     /// <returns>
     /// <see langword="true"/> when the list was built again; the rules in a list that was not are as they were.
@@ -443,14 +549,87 @@ public sealed partial class AlertsViewModel : LocalizedViewModel
             return false;
         }
 
-        Items.Clear();
+        if (discardEdits)
+        {
+            Items.Clear();
+            Groups.Clear();
+        }
+
+        var items = new List<AlertRuleItemViewModel>(rules.Count);
         foreach (var rule in rules)
         {
-            Items.Add(new AlertRuleItemViewModel(this, rule, ProviderName(rule.ProviderId)));
+            if (Items.FirstOrDefault(i => i.Id == rule.Id && i.Matches(rule)) is { } kept)
+            {
+                kept.Revalidate();
+                items.Add(kept);
+            }
+            else
+            {
+                items.Add(new AlertRuleItemViewModel(this, rule, ProviderName(rule.ProviderId)));
+            }
         }
+
+        Synchronize(Items, items);
+        ShowGroups();
 
         OnPropertyChanged(nameof(IsEmpty));
         return true;
+    }
+
+    /// <summary>
+    /// Brings the groups in line with the rules, keeping the group of an instrument that is still there.
+    /// </summary>
+    private void ShowGroups()
+    {
+        var groups = new List<AlertRuleGroupViewModel>();
+        foreach (var rules in Items.GroupBy(i => i.AssetId))
+        {
+            var first = rules.First();
+            var group = Groups.FirstOrDefault(g => g.AssetId == rules.Key)
+                ?? new AlertRuleGroupViewModel(rules.Key, first.Symbol, first.ProviderName, Subject is null);
+            Synchronize(group.Items, [.. rules]);
+            groups.Add(group);
+        }
+
+        Synchronize(Groups, groups);
+    }
+
+    /// <summary>
+    /// Changes a collection into another list one element at a time. An element that stays is not taken out, so the controls
+    /// that show it stay too, and with them the focus and the cursor of what is being typed.
+    /// </summary>
+    /// <typeparam name="T">
+    /// The type of the elements.
+    /// </typeparam>
+    /// <param name="current">
+    /// The collection to change.
+    /// </param>
+    /// <param name="target">
+    /// What it is to contain, in order.
+    /// </param>
+    private static void Synchronize<T>(ObservableCollection<T> current, IReadOnlyList<T> target)
+        where T : class
+    {
+        for (var i = current.Count - 1; i >= 0; i--)
+        {
+            if (!target.Contains(current[i]))
+            {
+                current.RemoveAt(i);
+            }
+        }
+
+        for (var i = 0; i < target.Count; i++)
+        {
+            var at = current.IndexOf(target[i]);
+            if (at < 0)
+            {
+                current.Insert(i, target[i]);
+            }
+            else if (at != i)
+            {
+                current.Move(at, i);
+            }
+        }
     }
 
     /// <summary>
@@ -524,6 +703,22 @@ public sealed partial class AlertsViewModel : LocalizedViewModel
     /// The display name, or the id when the provider is unknown.
     /// </returns>
     private string ProviderName(string providerId) => ProviderText.Name(_registry, providerId);
+
+    /// <summary>
+    /// Opens the editor of a rule. Only one is open at a time, so what was changed in another one is dropped.
+    /// </summary>
+    /// <param name="item">
+    /// The rule to edit.
+    /// </param>
+    public void BeginEdit(AlertRuleItemViewModel item)
+    {
+        foreach (var other in Items.Where(i => i.IsEditing && i != item))
+        {
+            other.Cancel();
+        }
+
+        item.IsEditing = true;
+    }
 
     /// <summary>
     /// Changes a saved rule.

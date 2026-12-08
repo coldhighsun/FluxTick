@@ -261,10 +261,10 @@ public class AlertsViewModelTests
     }
 
     /// <summary>
-    /// Verifies the switches of a rule are saved, and deleting removes it.
+    /// Verifies the switch of a rule is saved at once, and deleting removes it.
     /// </summary>
     [Fact]
-    public async Task Item_SwitchesAndDelete_AreSaved()
+    public async Task Item_SwitchAndDelete_AreSaved()
     {
         var settings = Harness.WatchlistOf(Btc);
         settings.Alerts.Add(new AlertRule { ProviderId = Btc.ProviderId, Symbol = Btc.Symbol, Threshold = 100 });
@@ -273,9 +273,8 @@ public class AlertsViewModelTests
         var item = h.Alerts.Items.Single();
 
         item.Enabled = false;
-        item.Repeat = true;
 
-        await Harness.EventuallyAsync(() => h.Store.Stored!.Alerts.Single() is { Enabled: false, Repeat: true });
+        await Harness.EventuallyAsync(() => h.Store.Stored!.Alerts.Single() is { Enabled: false });
 
         await item.DeleteCommand.ExecuteAsync(null);
 
@@ -308,6 +307,218 @@ public class AlertsViewModelTests
         item.IsDirty.Should().BeFalse();
         await Harness.EventuallyAsync(() => h.Store.Stored!.Alerts.Single() is { Condition: AlertCondition.PriceBelow, Threshold: 80.5m });
         h.Alerts.HasMessage.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Verifies the repeat choice of the editor is saved with the rest and not before, and that saving closes the editor
+    /// and shows the new rule on its line.
+    /// </summary>
+    [Fact]
+    public async Task Item_Save_SavesRepeatClosesTheEditorAndUpdatesTheSummary()
+    {
+        var settings = Harness.WatchlistOf(Btc);
+        settings.Alerts.Add(new AlertRule { ProviderId = Btc.ProviderId, Symbol = Btc.Symbol, Threshold = 100, Repeat = false });
+        await using var h = new Harness(settings);
+        h.Alerts.Begin(Btc);
+        var item = h.Alerts.Items.Single();
+        item.EditCommand.Execute(null);
+
+        item.Repeat = true;
+        item.ThresholdText = "120";
+
+        item.IsRepeating.Should().BeFalse();
+        item.Summary.Should().Contain("100");
+        h.Store.Stored!.Alerts.Single().Repeat.Should().BeFalse();
+
+        item.SaveCommand.Execute(null);
+
+        item.IsEditing.Should().BeFalse();
+        item.IsRepeating.Should().BeTrue();
+        item.Summary.Should().Contain("120");
+        await Harness.EventuallyAsync(() => h.Store.Stored!.Alerts.Single() is { Threshold: 120m, Repeat: true });
+    }
+
+    /// <summary>
+    /// Verifies cancelling, or pressing edit again, closes the editor and drops what was changed in it.
+    /// </summary>
+    /// <param name="pressEditAgain">
+    /// Whether the editor is closed with the button that opened it.
+    /// </param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Item_CloseWithoutSaving_DropsTheChanges(bool pressEditAgain)
+    {
+        var settings = Harness.WatchlistOf(Btc);
+        settings.Alerts.Add(new AlertRule { ProviderId = Btc.ProviderId, Symbol = Btc.Symbol, Threshold = 100, Repeat = false });
+        await using var h = new Harness(settings);
+        h.Alerts.Begin(Btc);
+        var item = h.Alerts.Items.Single();
+        item.EditCommand.Execute(null);
+        item.IsEditing.Should().BeTrue();
+        item.SelectedCondition = AlertCondition.PriceBelow;
+        item.ThresholdText = "80";
+        item.Repeat = true;
+
+        (pressEditAgain ? item.EditCommand : item.CancelCommand).Execute(null);
+
+        item.IsEditing.Should().BeFalse();
+        item.SelectedCondition.Should().Be(AlertCondition.PriceAbove);
+        item.ThresholdText.Should().Be("100");
+        item.Repeat.Should().BeFalse();
+        item.IsDirty.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Verifies only one editor is open at a time.
+    /// </summary>
+    [Fact]
+    public async Task Item_Edit_ClosesTheOtherEditor()
+    {
+        var settings = Harness.WatchlistOf(Btc, Aapl);
+        settings.Alerts.Add(new AlertRule { ProviderId = Btc.ProviderId, Symbol = Btc.Symbol, Threshold = 100 });
+        settings.Alerts.Add(new AlertRule { ProviderId = Aapl.ProviderId, Symbol = Aapl.Symbol, Threshold = 200 });
+        await using var h = new Harness(settings);
+        var items = h.SettingsPage.Alerts.Items;
+        items[0].EditCommand.Execute(null);
+        items[0].ThresholdText = "150";
+
+        items[1].EditCommand.Execute(null);
+
+        items[0].IsEditing.Should().BeFalse();
+        items[0].ThresholdText.Should().Be("100");
+        items[1].IsEditing.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Verifies the rules are grouped by instrument, and that only the list of all instruments names them.
+    /// </summary>
+    [Fact]
+    public async Task Groups_ByInstrument_NamedOnlyInTheListOfAll()
+    {
+        var settings = Harness.WatchlistOf(Btc, Aapl);
+        settings.Alerts.Add(new AlertRule { Id = "btc-up", ProviderId = Btc.ProviderId, Symbol = Btc.Symbol, Threshold = 100 });
+        settings.Alerts.Add(new AlertRule { Id = "aapl", ProviderId = Aapl.ProviderId, Symbol = Aapl.Symbol, Threshold = 200 });
+        settings.Alerts.Add(new AlertRule { Id = "btc-down", ProviderId = Btc.ProviderId, Symbol = Btc.Symbol, Condition = AlertCondition.PriceBelow, Threshold = 50 });
+        await using var h = new Harness(settings);
+
+        h.Alerts.Begin(Btc);
+
+        var all = h.SettingsPage.Alerts.Groups;
+        all.Select(g => g.Symbol).Should().Equal("BTC", "AAPL");
+        all[0].Items.Select(i => i.Id).Should().Equal("btc-up", "btc-down");
+        all.Should().OnlyContain(g => g.ShowHeader);
+        h.Alerts.Groups.Should().ContainSingle().Which.ShowHeader.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Verifies adding and deleting other rules leaves an open editor and what is typed in it alone.
+    /// </summary>
+    [Fact]
+    public async Task Reload_OtherRuleAddedOrDeleted_KeepsTheOpenEditor()
+    {
+        var settings = Harness.WatchlistOf(Btc);
+        settings.Alerts.Add(new AlertRule { Id = "up", ProviderId = Btc.ProviderId, Symbol = Btc.Symbol, Threshold = 100 });
+        await using var h = new Harness(settings);
+        h.Alerts.Begin(Btc);
+        var item = h.Alerts.Items.Single();
+        item.EditCommand.Execute(null);
+        item.ThresholdText = "150";
+
+        await h.Settings.UpdateAsync(s => s.Alerts.Add(new AlertRule { Id = "down", ProviderId = Btc.ProviderId, Symbol = Btc.Symbol, Condition = AlertCondition.PriceBelow, Threshold = 50 }));
+        await Harness.EventuallyAsync(() => h.Alerts.Items.Count == 2);
+
+        h.Alerts.Items[0].Should().BeSameAs(item);
+        item.IsEditing.Should().BeTrue();
+        item.ThresholdText.Should().Be("150");
+
+        // The kept rule is checked against the one that was added.
+        item.SelectedCondition = AlertCondition.PriceBelow;
+        item.HasError.Should().BeTrue();
+
+        await h.Settings.UpdateAsync(s => s.Alerts.RemoveAll(r => r.Id == "down"));
+        await Harness.EventuallyAsync(() => h.Alerts.Items.Count == 1);
+
+        h.Alerts.Items.Single().Should().BeSameAs(item);
+        item.HasError.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Verifies the line of a rule writes the threshold as the editor does, so that a very small one does not show as 0
+    /// and the decimal separator is the one of the user.
+    /// </summary>
+    /// <param name="culture">
+    /// The culture of the user.
+    /// </param>
+    /// <param name="threshold">
+    /// The threshold.
+    /// </param>
+    /// <param name="expected">
+    /// The number as shown.
+    /// </param>
+    [Theory]
+    [InlineData("en-US", "0.000000001234", "0.000000001234")]
+    [InlineData("de-DE", "100.5", "100,5")]
+    public async Task Summary_Threshold_IsWrittenAsInTheEditor(string culture, string threshold, string expected)
+    {
+        var settings = Harness.WatchlistOf(Btc);
+        settings.Alerts.Add(new AlertRule { ProviderId = Btc.ProviderId, Symbol = Btc.Symbol, Threshold = decimal.Parse(threshold, System.Globalization.CultureInfo.InvariantCulture) });
+        await using var h = new Harness(settings);
+
+        TestCulture.Under(culture, () =>
+        {
+            h.Alerts.Begin(Btc);
+            var item = h.Alerts.Items.Single();
+
+            item.Summary.Should().Contain(expected);
+            item.ThresholdText.Should().Be(expected);
+        });
+    }
+
+    /// <summary>
+    /// Verifies a change to another rule leaves the group and the row being edited where they are, so that the controls
+    /// that show them are not built again and keep the focus.
+    /// </summary>
+    [Fact]
+    public async Task Reload_OtherRuleChanged_KeepsTheGroupAndTheRow()
+    {
+        var settings = Harness.WatchlistOf(Btc, Aapl);
+        settings.Alerts.Add(new AlertRule { Id = "btc", ProviderId = Btc.ProviderId, Symbol = Btc.Symbol, Threshold = 100 });
+        settings.Alerts.Add(new AlertRule { Id = "aapl", ProviderId = Aapl.ProviderId, Symbol = Aapl.Symbol, Threshold = 200 });
+        await using var h = new Harness(settings);
+        var list = h.SettingsPage.Alerts;
+        var group = list.Groups[0];
+        var item = group.Items.Single();
+        var other = list.Items[1];
+        var removed = 0;
+        list.Groups.CollectionChanged += (_, e) => removed += e.OldItems?.Contains(group) == true ? 1 : 0;
+        group.Items.CollectionChanged += (_, _) => removed++;
+
+        await h.Settings.UpdateAsync(s => s.Alerts.Single(r => r.Id == "aapl").Enabled = false);
+        await Harness.EventuallyAsync(() => list.Items[1] != other);
+
+        list.Groups[0].Should().BeSameAs(group);
+        group.Items.Single().Should().BeSameAs(item);
+        removed.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Verifies the group of an instrument goes away with its last rule, and the others stay.
+    /// </summary>
+    [Fact]
+    public async Task Reload_LastRuleOfAnInstrumentDeleted_RemovesOnlyItsGroup()
+    {
+        var settings = Harness.WatchlistOf(Btc, Aapl);
+        settings.Alerts.Add(new AlertRule { Id = "btc", ProviderId = Btc.ProviderId, Symbol = Btc.Symbol, Threshold = 100 });
+        settings.Alerts.Add(new AlertRule { Id = "aapl", ProviderId = Aapl.ProviderId, Symbol = Aapl.Symbol, Threshold = 200 });
+        await using var h = new Harness(settings);
+        var list = h.SettingsPage.Alerts;
+        var kept = list.Groups[1];
+
+        await list.Items[0].DeleteCommand.ExecuteAsync(null);
+        await Harness.EventuallyAsync(() => list.Items.Count == 1);
+
+        list.Groups.Should().ContainSingle().Which.Should().BeSameAs(kept);
     }
 
     /// <summary>

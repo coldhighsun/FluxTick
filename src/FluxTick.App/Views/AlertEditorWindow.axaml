@@ -9,31 +9,34 @@
                   Height="440" MinHeight="320"
                   Icon="/Assets/fluxtick.png">
 
-  <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="14,14,14,0">
+  <Grid RowDefinitions="Auto,*" Margin="14,14,14,0">
 
-    <StackPanel Grid.Row="0" Spacing="3">
-      <TextBlock Text="{loc:T Alert_ConditionLabel}" Classes="muted" FontSize="11" FontWeight="SemiBold" />
-      <ComboBox ItemTemplate="{DynamicResource EnumLabelTemplate}" ItemsSource="{Binding Conditions}"
-                SelectedItem="{Binding SelectedCondition}" HorizontalAlignment="Stretch" />
-    </StackPanel>
+    <!-- The form that adds a rule, in a card of its own to set it apart from the saved rules below. -->
+    <Border Grid.Row="0" Classes="card">
+      <StackPanel Spacing="6">
+        <Grid ColumnDefinitions="*,8,120">
+          <ComboBox ItemTemplate="{DynamicResource EnumLabelTemplate}" ItemsSource="{Binding Conditions}"
+                    SelectedItem="{Binding SelectedCondition}" HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="{loc:T Alert_ConditionLabel}" />
+          <TextBox Grid.Column="2" Text="{Binding ThresholdText}" PlaceholderText="{loc:T Alert_ThresholdPlaceholder}" MaxLength="24"
+                   TextAlignment="Right" views:NumericInput.Enabled="True"
+                   AutomationProperties.Name="{loc:T Alert_ThresholdLabel}">
+            <TextBox.KeyBindings>
+              <KeyBinding Gesture="Enter" Command="{Binding AddCommand}" />
+            </TextBox.KeyBindings>
+          </TextBox>
+        </Grid>
+        <TextBlock Text="{Binding Message}" Classes="warn" FontSize="11" TextWrapping="Wrap" Margin="2,0"
+                   IsVisible="{Binding HasMessage}" />
+        <Grid ColumnDefinitions="*,Auto">
+          <CheckBox Content="{loc:T Alert_Repeat}" IsChecked="{Binding NewRepeat}" FontSize="12"
+                    ToolTip.Tip="{loc:T Alert_RepeatTip}" />
+          <Button Grid.Column="1" Classes="primary" Content="{loc:T Alert_Add}" Command="{Binding AddCommand}" />
+        </Grid>
+      </StackPanel>
+    </Border>
 
-    <StackPanel Grid.Row="1" Spacing="3" Margin="0,10,0,0">
-      <TextBlock Text="{loc:T Alert_ThresholdLabel}" Classes="muted" FontSize="11" FontWeight="SemiBold" />
-      <Grid ColumnDefinitions="*,Auto">
-        <TextBox Text="{Binding ThresholdText}" PlaceholderText="{loc:T Alert_ThresholdPlaceholder}" MaxLength="24"
-                 TextAlignment="Right" views:NumericInput.Enabled="True">
-          <TextBox.KeyBindings>
-            <KeyBinding Gesture="Enter" Command="{Binding AddCommand}" />
-          </TextBox.KeyBindings>
-        </TextBox>
-        <Button Grid.Column="1" Classes="primary" Content="{loc:T Alert_Add}" Margin="8,0,0,0" Command="{Binding AddCommand}" />
-      </Grid>
-    </StackPanel>
-
-    <CheckBox Grid.Row="2" Content="{loc:T Alert_Repeat}" IsChecked="{Binding NewRepeat}" FontSize="12" Margin="0,8,0,0"
-              ToolTip.Tip="{loc:T Alert_RepeatTip}" />
-
-    <ScrollViewer Grid.Row="3" Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
       <views:AlertRuleListView />
     </ScrollViewer>
   </Grid>
