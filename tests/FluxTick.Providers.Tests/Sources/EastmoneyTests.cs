@@ -247,6 +247,91 @@ public class EastmoneyTests
     }
 
     /// <summary>
+    /// Verifies a truncated message or a trade time out of range is dropped instead of throwing, which would end the stream.
+    /// </summary>
+    /// <param name="line">
+    /// The line of the stream.
+    /// </param>
+    [Theory]
+    [InlineData("""data: {"rc":0,"data":{"f43":14""")]
+    [InlineData("data: not json")]
+    public void TryApply_MalformedMessage_IsIgnoredWithoutThrowing(string line)
+    {
+        var stream = CreateStream(_ => { });
+
+        var applied = stream.TryApply(line, out _);
+
+        applied.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Verifies a trade time beyond the range of a date is read as no trade time, and the price still comes through.
+    /// </summary>
+    [Fact]
+    public void TryApply_TradeTimeOutOfRange_PublishesPriceWithoutThrowing()
+    {
+        var stream = CreateStream(_ => { });
+
+        var applied = stream.TryApply("""data: {"rc":0,"data":{"f43":1455.0,"f60":1460.21,"f86":9000000000000000}}""", out var quote);
+
+        applied.Should().BeTrue();
+        quote!.Price.Should().Be(1455.0m);
+        quote.TimeIsEstimated.Should().BeTrue("the message gave no usable trade time");
+    }
+
+    /// <summary>
+    /// Verifies a stream that is silent while the market is open is dropped and opened again after the idle limit.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the test is done.
+    /// </returns>
+    [Fact]
+    public async Task RunAsync_SilentWhileOpen_ReconnectsAfterTheIdleLimit()
+    {
+        var time = new FakeTimeProvider(TradingHoursStart);
+        var connections = 0;
+        using var http = new HttpClient(new StallingStreamHandler(() => Interlocked.Increment(ref connections)));
+        var stream = CreateStream(http, time, () => false);
+        using var stop = new CancellationTokenSource();
+        var run = stream.RunAsync(stop.Token);
+
+        var minutes = await AdvanceUntilAsync(time, () => Volatile.Read(ref connections) >= 2);
+
+        minutes.Should().BeLessThan(6);
+        await stop.CancelAsync();
+        await run.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    /// <summary>
+    /// Verifies a read that began while the market was shut notices a dead connection soon after the market opens, not only
+    /// when its timer for a shut market runs out.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the test is done.
+    /// </returns>
+    [Fact]
+    public async Task RunAsync_SilentAcrossTheOpen_ReconnectsSoonAfterTheMarketOpens()
+    {
+        var time = new FakeTimeProvider(TradingHoursStart);
+        var shut = true;
+        var connections = 0;
+        using var http = new HttpClient(new StallingStreamHandler(() => Interlocked.Increment(ref connections)));
+        var stream = CreateStream(http, time, () => Volatile.Read(ref shut));
+        using var stop = new CancellationTokenSource();
+        var run = stream.RunAsync(stop.Token);
+
+        var shutMinutes = await AdvanceUntilAsync(time, () => false, maxMinutes: 10);
+        connections.Should().Be(1, "a shut market is quiet, so the connection is kept");
+        Volatile.Write(ref shut, false);
+        var openMinutes = await AdvanceUntilAsync(time, () => Volatile.Read(ref connections) >= 2);
+
+        (shutMinutes + openMinutes).Should().BeLessThan(30);
+        openMinutes.Should().BeLessThan(6);
+        await stop.CancelAsync();
+        await run.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    /// <summary>
     /// Verifies a stream that answers prices makes the instrument live, and that the poll then leaves it alone.
     /// </summary>
     [Fact]
@@ -290,6 +375,135 @@ public class EastmoneyTests
             publish,
             () => false,
             () => { });
+
+    /// <summary>
+    /// Creates a stream over a client and a clock.
+    /// </summary>
+    /// <param name="http">
+    /// The client.
+    /// </param>
+    /// <param name="time">
+    /// The clock.
+    /// </param>
+    /// <param name="isShut">
+    /// Tells whether the market is shut.
+    /// </param>
+    /// <returns>
+    /// The stream.
+    /// </returns>
+    private static EastmoneyStream CreateStream(HttpClient http, FakeTimeProvider time, Func<bool> isShut) =>
+        new(
+            new Asset("eastmoney", "1.600519", "Kweichow Moutai", AssetClass.Equity),
+            new Uri("https://stream.example.test/sse"),
+            http,
+            time,
+            NullLogger.Instance,
+            _ => { },
+            isShut,
+            () => { });
+
+    /// <summary>
+    /// Moves the clock on in steps of a minute, giving the code under test time to react after each, until a condition holds.
+    /// </summary>
+    /// <param name="time">
+    /// The clock.
+    /// </param>
+    /// <param name="condition">
+    /// The condition to wait for.
+    /// </param>
+    /// <param name="maxMinutes">
+    /// How many minutes to move on at most.
+    /// </param>
+    /// <returns>
+    /// The minutes the clock was moved on.
+    /// </returns>
+    private static async Task<int> AdvanceUntilAsync(FakeTimeProvider time, Func<bool> condition, int maxMinutes = 40)
+    {
+        var minutes = 0;
+        while (minutes < maxMinutes && !condition())
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(30));
+            time.Advance(TimeSpan.FromMinutes(1));
+            minutes++;
+        }
+
+        await Task.Delay(TimeSpan.FromMilliseconds(30));
+        return minutes;
+    }
+
+    /// <summary>
+    /// A handler that answers with an event stream that never delivers anything.
+    /// </summary>
+    /// <param name="onConnect">
+    /// Called for every connection.
+    /// </param>
+    private sealed class StallingStreamHandler(Action onConnect) : HttpMessageHandler
+    {
+        /// <inheritdoc />
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            onConnect();
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StreamContent(new StalledStream()) });
+        }
+    }
+
+    /// <summary>
+    /// A body whose reads wait until it is disposed.
+    /// </summary>
+    private sealed class StalledStream : Stream
+    {
+        /// <summary>
+        /// Completes when the stream is disposed, which ends the reads that wait.
+        /// </summary>
+        private readonly TaskCompletionSource<int> _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <inheritdoc />
+        public override bool CanRead => true;
+
+        /// <inheritdoc />
+        public override bool CanSeek => false;
+
+        /// <inheritdoc />
+        public override bool CanWrite => false;
+
+        /// <inheritdoc />
+        public override long Length => throw new NotSupportedException();
+
+        /// <inheritdoc />
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        /// <inheritdoc />
+        public override void Flush()
+        {
+        }
+
+        /// <inheritdoc />
+        public override int Read(byte[] buffer, int offset, int count) => _closed.Task.GetAwaiter().GetResult();
+
+        /// <inheritdoc />
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            new(_closed.Task.WaitAsync(cancellationToken));
+
+        /// <inheritdoc />
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        /// <inheritdoc />
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        /// <inheritdoc />
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        /// <inheritdoc />
+        protected override void Dispose(bool disposing)
+        {
+            _closed.TrySetResult(0);
+            base.Dispose(disposing);
+        }
+    }
 
     /// <summary>
     /// Creates a provider with the clock at the start of the trading hours.

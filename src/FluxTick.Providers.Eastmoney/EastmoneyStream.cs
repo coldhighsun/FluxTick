@@ -22,6 +22,11 @@ internal sealed class EastmoneyStream
     private static readonly TimeSpan IdleLimit = TimeSpan.FromMinutes(3);
 
     /// <summary>
+    /// How long a connection may stay silent while the market is shut before it is dropped and opened again.
+    /// </summary>
+    private static readonly TimeSpan ShutIdleLimit = TimeSpan.FromMinutes(30);
+
+    /// <summary>
     /// How long a connection has to stay up before the next failure starts the backoff over.
     /// </summary>
     private static readonly TimeSpan HealthyUptime = TimeSpan.FromSeconds(10);
@@ -209,22 +214,7 @@ internal sealed class EastmoneyStream
         using var reader = new StreamReader(body);
         while (true)
         {
-            // A market that is open and silent for minutes means a connection that died without telling; a shut one is quiet.
-            using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            if (!_isShut())
-            {
-                idle.CancelAfter(IdleLimit);
-            }
-
-            string? line;
-            try
-            {
-                line = await reader.ReadLineAsync(idle.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-            {
-                throw new IOException("The stream was silent for too long.");
-            }
+            var line = await ReadLineBoundedAsync(reader, cancellationToken).ConfigureAwait(false);
 
             if (line is null)
             {
@@ -240,6 +230,48 @@ internal sealed class EastmoneyStream
                 }
 
                 _publish(quote!);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Reads the next line, giving up on a connection that stayed silent for too long. A market that is open and silent for
+    /// minutes means a connection that died without telling; a shut one is quiet for much longer. The market is looked at
+    /// every <see cref="IdleLimit"/> while the read waits, so that a read that began while the market was shut notices a
+    /// dead connection soon after it opens. The read itself is never cancelled for the timeout, as a reader whose read was
+    /// cancelled may have lost what it had buffered.
+    /// </summary>
+    /// <param name="reader">
+    /// The reader of the body.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// A token that ends the stream.
+    /// </param>
+    /// <returns>
+    /// The line, or <see langword="null"/> when the server closed the connection.
+    /// </returns>
+    private async Task<string?> ReadLineBoundedAsync(StreamReader reader, CancellationToken cancellationToken)
+    {
+        var read = reader.ReadLineAsync(cancellationToken).AsTask();
+        var silent = TimeSpan.Zero;
+        while (true)
+        {
+            using var tick = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var wait = Task.Delay(IdleLimit, _time, tick.Token);
+            var first = await Task.WhenAny(read, wait).ConfigureAwait(false);
+            if (ReferenceEquals(first, read))
+            {
+                await tick.CancelAsync().ConfigureAwait(false);
+                return await read.ConfigureAwait(false);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            silent += IdleLimit;
+            if (silent >= (_isShut() ? ShutIdleLimit : IdleLimit))
+            {
+                // The connection is closed by the caller, which ends the read that is still waiting; its fault is of no use.
+                _ = read.ContinueWith(static task => task.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                throw new IOException("The stream was silent for too long.");
             }
         }
     }
@@ -272,7 +304,7 @@ internal sealed class EastmoneyStream
             return false;
         }
 
-        quote = new Quote(_asset.Id, price, _previousClose, _tradeTime ?? _time.GetUtcNow());
+        quote = new Quote(_asset.Id, price, _previousClose, _tradeTime ?? _time.GetUtcNow()) { TimeIsEstimated = _tradeTime is null };
         return true;
     }
 }
