@@ -80,7 +80,9 @@ public sealed class BitgetProvider : CryptoExchangeProvider
         HistoryRange.Day => "5min",
         HistoryRange.FiveDays => "30min",
         HistoryRange.Month => "4h",
-        HistoryRange.HalfYear or HistoryRange.Year => "1day",
+
+        // "1day" opens at midnight of UTC+8, which would put the days of this source eight hours off the others'.
+        HistoryRange.HalfYear or HistoryRange.Year => "1Dutc",
         _ => "1min",
     };
 

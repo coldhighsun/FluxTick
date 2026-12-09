@@ -63,6 +63,11 @@ public abstract class PollingProviderBase : LoggingProviderBase, IQuoteCadencePr
     private readonly QuoteRepeater _repeater;
 
     /// <summary>
+    /// Lets one poll run at a time: the loop's own and the immediate one for added instruments.
+    /// </summary>
+    private readonly SemaphoreSlim _pollGate = new(1, 1);
+
+    /// <summary>
     /// The number of consecutive cycles without a single success.
     /// </summary>
     private int _failedCycles;
@@ -154,7 +159,7 @@ public abstract class PollingProviderBase : LoggingProviderBase, IQuoteCadencePr
             // Show new instruments right away instead of at the next tick. The poll belongs to the loop, so stopping the
             // loop also stops it from reporting a status afterwards.
             var token = _loop.Token;
-            _ = Task.Run(() => PollAndReportAsync(added, token), CancellationToken.None);
+            _ = Task.Run(() => PollAndReportAsync(added, token, skipPriced: true), CancellationToken.None);
         }
     }
 
@@ -277,14 +282,32 @@ public abstract class PollingProviderBase : LoggingProviderBase, IQuoteCadencePr
     /// <param name="cancellationToken">
     /// A token to cancel the cycle.
     /// </param>
+    /// <param name="skipPriced">
+    /// Whether to leave out the instruments that have a price by the time the poll may start. The poll of added instruments
+    /// waits for the one of the loop; when that one fetched them, nothing is left to ask for.
+    /// </param>
     /// <returns>
     /// <see langword="true"/> when the next cycle should wait longer.
     /// </returns>
-    private async Task<bool> PollAndReportAsync(IReadOnlyCollection<Asset> assets, CancellationToken cancellationToken)
+    private async Task<bool> PollAndReportAsync(IReadOnlyCollection<Asset> assets, CancellationToken cancellationToken, bool skipPriced = false)
     {
         PollOutcome outcome;
+        var entered = false;
         try
         {
+            // The poll of added instruments runs beside the loop; one at a time keeps a rate-limited source from being asked
+            // twice at once.
+            await _pollGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            entered = true;
+            if (skipPriced)
+            {
+                assets = assets.Where(a => IsSubscribed(a.Id) && !_repeater.HasQuote(a.Id)).ToArray();
+                if (assets.Count == 0)
+                {
+                    return false;
+                }
+            }
+
             outcome = await PollOnceAsync(assets, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception) when (cancellationToken.IsCancellationRequested)
@@ -295,6 +318,13 @@ public abstract class PollingProviderBase : LoggingProviderBase, IQuoteCadencePr
         {
             Logger.LogWarning(ex, "{Provider} poll failed", Descriptor.DisplayName);
             outcome = new PollOutcome(0, 1, ex.Message, BackOff: true);
+        }
+        finally
+        {
+            if (entered)
+            {
+                _pollGate.Release();
+            }
         }
 
         if (cancellationToken.IsCancellationRequested)

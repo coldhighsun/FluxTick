@@ -1,5 +1,6 @@
 using FluxTick.Abstractions;
 using FluxTick.Providers.Binance;
+using FluxTick.Providers.Bitget;
 using FluxTick.Providers.Bybit;
 using FluxTick.Providers.Coinbase;
 using FluxTick.Providers.Common;
@@ -50,6 +51,10 @@ public class RangeHistoryTests
     [InlineData("okx", HistoryRange.Month, "/api/v5/market/candles?instId=BTC&bar=4H&limit=180")]
     [InlineData("okx", HistoryRange.HalfYear, "/api/v5/market/candles?instId=BTC&bar=1Dutc&limit=183")]
     [InlineData("okx", HistoryRange.Year, "/api/v5/market/candles?instId=BTC&bar=1Dutc&limit=300")]
+    [InlineData("bitget", HistoryRange.Day, "/api/v2/spot/market/candles?symbol=BTC&granularity=5min&limit=288")]
+    [InlineData("bitget", HistoryRange.Month, "/api/v2/spot/market/candles?symbol=BTC&granularity=4h&limit=180")]
+    [InlineData("bitget", HistoryRange.HalfYear, "/api/v2/spot/market/candles?symbol=BTC&granularity=1Dutc&limit=183")]
+    [InlineData("bitget", HistoryRange.Year, "/api/v2/spot/market/candles?symbol=BTC&granularity=1Dutc&limit=365")]
     [InlineData("kraken", HistoryRange.Day, "/0/public/OHLC?pair=BTC&interval=5&since=1792598400")]
     [InlineData("kraken", HistoryRange.FiveDays, "/0/public/OHLC?pair=BTC&interval=30&since=1792252800")]
     [InlineData("kraken", HistoryRange.Month, "/0/public/OHLC?pair=BTC&interval=240&since=1790092800")]
@@ -147,6 +152,7 @@ public class RangeHistoryTests
         {
             "binance" => new BinanceProvider(new BinanceProviderFactory().Descriptor, endpoints, http, time, NullLogger.Instance),
             "bybit" => new BybitProvider(new BybitProviderFactory().Descriptor, endpoints, http, time, NullLogger.Instance),
+            "bitget" => new BitgetProvider(new BitgetProviderFactory().Descriptor, endpoints, http, time, NullLogger.Instance),
             "okx" => new OkxProvider(new OkxProviderFactory().Descriptor, endpoints, http, time, NullLogger.Instance),
             "kraken" => new KrakenProvider(new KrakenProviderFactory().Descriptor, endpoints, http, time, NullLogger.Instance),
             _ => new CoinbaseProvider(new CoinbaseProviderFactory().Descriptor, endpoints, http, time, NullLogger.Instance),
@@ -166,6 +172,7 @@ public class RangeHistoryTests
     {
         "bybit" => """{"retCode":0,"retMsg":"OK","result":{"list":[]}}""",
         "okx" => """{"code":"0","msg":"","data":[]}""",
+        "bitget" => """{"code":"00000","msg":"success","data":[]}""",
         "kraken" => """{"error":[],"result":{"last":1}}""",
         _ => "[]",
     };

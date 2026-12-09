@@ -186,7 +186,19 @@ public sealed class FinnhubProvider : RestBackedWebSocketProviderBase, ISymbolSe
         foreach (var code in codes)
         {
             var uri = EndpointOptions.Combine(_apiBase, $"/api/v1/quote?symbol={Uri.EscapeDataString(code)}");
-            var json = await GetStringAsync(uri, cancellationToken).ConfigureAwait(false);
+            string json;
+            try
+            {
+                json = await GetStringAsync(uri, cancellationToken).ConfigureAwait(false);
+            }
+            catch (HttpRequestException ex) when (quotes.Count > 0)
+            {
+                // The limit of the plan was reached part of the way: keep what was fetched, and the rest waits for the next
+                // refresh instead of costing the prices of this one.
+                Logger.LogWarning("Finnhub stopped a refresh after {Count} of {Total} symbols: {Reason}", quotes.Count, codes.Length, ex.Message);
+                break;
+            }
+
             if (FinnhubParser.ParseQuote(code, json) is not { } quote)
             {
                 continue;

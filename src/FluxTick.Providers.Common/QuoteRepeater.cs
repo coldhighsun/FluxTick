@@ -55,6 +55,17 @@ internal sealed class QuoteRepeater(Func<AssetId, bool> isSubscribed)
     }
 
     /// <summary>
+    /// Tells whether an instrument has published a price.
+    /// </summary>
+    /// <param name="id">
+    /// The instrument.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when a quote of the instrument is remembered.
+    /// </returns>
+    public bool HasQuote(AssetId id) => _latest.ContainsKey(id);
+
+    /// <summary>
     /// Forgets the quote of an instrument that is no longer subscribed.
     /// </summary>
     /// <param name="id">

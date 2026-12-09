@@ -296,12 +296,13 @@ internal static class TwelveDataParser
             return [];
         }
 
-        var zone = TimeZoneInfo.Utc;
-        if (root.TryGetProperty("meta", out var meta) && meta.ValueKind == JsonValueKind.Object
-            && meta.TryGetProperty("exchange_timezone", out var zoneElement) && zoneElement.GetString() is { Length: > 0 } zoneId
-            && TimeZoneInfo.TryFindSystemTimeZoneById(zoneId, out var found))
+        // The times are the wall clock of the exchange. Read as UTC for lack of a zone they would sit hours off, and the last
+        // point could lie in the future, so a series without a known zone is dropped.
+        if (!root.TryGetProperty("meta", out var meta) || meta.ValueKind != JsonValueKind.Object
+            || !meta.TryGetProperty("exchange_timezone", out var zoneElement) || zoneElement.GetString() is not { Length: > 0 } zoneId
+            || !TimeZoneInfo.TryFindSystemTimeZoneById(zoneId, out var zone))
         {
-            zone = found;
+            return [];
         }
 
         var points = new List<PricePoint>();

@@ -39,6 +39,23 @@ public class QuoteRepeaterTests
     }
 
     /// <summary>
+    /// Verifies an instrument counts as priced once a quote of it was remembered, and not after it was forgotten.
+    /// </summary>
+    [Fact]
+    public void HasQuote_AfterRememberAndForget_FollowsTheQuote()
+    {
+        var repeater = new QuoteRepeater(_ => true);
+        repeater.HasQuote(First.Id).Should().BeFalse();
+
+        repeater.Remember(new Quote(First.Id, 1m, null, Traded));
+        repeater.HasQuote(First.Id).Should().BeTrue();
+        repeater.HasQuote(Second.Id).Should().BeFalse();
+
+        repeater.Forget(First.Id);
+        repeater.HasQuote(First.Id).Should().BeFalse();
+    }
+
+    /// <summary>
     /// Verifies a quote forgotten with its instrument is not repeated any more.
     /// </summary>
     [Fact]

@@ -70,6 +70,31 @@ public class PollingProviderBaseTests
     }
 
     /// <summary>
+    /// Verifies the poll of an added instrument waits for the poll that is under way, so that a source with a request limit
+    /// is not asked twice at once, and runs as soon as that one ends.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the test is done.
+    /// </returns>
+    [Fact]
+    public async Task AddedInstrument_WhileAPollRuns_WaitsForItThenPolls()
+    {
+        var time = new FakeTimeProvider();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var provider = new TestProvider(time, _ => Ok(), call => call == 1 ? release.Task : Task.CompletedTask);
+        await provider.SetSubscriptionsAsync([Coin]);
+        await TestWait.EventuallyAsync(() => provider.Calls == 1);
+
+        await provider.SetSubscriptionsAsync([Coin, new Asset("test", "B", "B", AssetClass.Equity)]);
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
+
+        provider.Calls.Should().Be(1, "the poll of the loop is still running");
+        release.SetResult();
+        await TestWait.EventuallyAsync(() => provider.Calls == 2);
+        provider.LastAssets.Select(a => a.Symbol).Should().Equal("B");
+    }
+
+    /// <summary>
     /// Verifies removing every instrument stops polling and goes idle.
     /// </summary>
     [Fact]

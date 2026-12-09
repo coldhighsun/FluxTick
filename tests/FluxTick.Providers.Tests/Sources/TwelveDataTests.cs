@@ -81,6 +81,20 @@ public class TwelveDataTests
     }
 
     /// <summary>
+    /// Verifies a series without a known exchange time zone is dropped instead of being read as UTC.
+    /// </summary>
+    /// <param name="json">
+    /// The answer of the service.
+    /// </param>
+    [Theory]
+    [InlineData("""{"values":[{"datetime":"2026-11-19 15:59:00","close":"349.11"}],"status":"ok"}""")]
+    [InlineData("""{"meta":{"exchange_timezone":"Not/AZone"},"values":[{"datetime":"2026-11-19 15:59:00","close":"349.11"}],"status":"ok"}""")]
+    public void ParseTimeSeries_UnknownTimeZone_YieldsNoPoints(string json)
+    {
+        TwelveDataParser.ParseTimeSeries(json).Should().BeEmpty();
+    }
+
+    /// <summary>
     /// Verifies a daily candle is dated at the close of its day.
     /// </summary>
     [Fact]
