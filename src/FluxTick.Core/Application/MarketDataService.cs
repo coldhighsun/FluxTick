@@ -200,6 +200,12 @@ public sealed class MarketDataService : IAsyncDisposable
     private readonly Dictionary<string, ProviderSlot> _slots = [];
 
     /// <summary>
+    /// The message of the exception that stopped a provider that is wanted from being created, by provider id. Guarded by
+    /// <see cref="_gate"/>.
+    /// </summary>
+    private readonly Dictionary<string, string> _creationFailures = [];
+
+    /// <summary>
     /// The watchlist order.
     /// </summary>
     private List<AssetId> _order = [];
@@ -774,6 +780,15 @@ public sealed class MarketDataService : IAsyncDisposable
     private async Task<List<string>> StartMissingProvidersAsync(Dictionary<string, IReadOnlyDictionary<string, string>> desired)
     {
         List<string> started = [];
+        lock (_gate)
+        {
+            // A failure belongs to a provider that is still wanted; one that was switched off no longer shows it.
+            foreach (var id in _creationFailures.Keys.Where(id => !desired.ContainsKey(id)).ToArray())
+            {
+                _creationFailures.Remove(id);
+            }
+        }
+
         foreach (var (id, options) in desired)
         {
             lock (_gate)
@@ -811,6 +826,7 @@ public sealed class MarketDataService : IAsyncDisposable
                     if (!rejected)
                     {
                         _slots[id] = slot;
+                        _creationFailures.Remove(id);
                     }
                 }
 
@@ -826,6 +842,10 @@ public sealed class MarketDataService : IAsyncDisposable
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 _logger.LogError(ex, "Failed to create provider {ProviderId}", id);
+                lock (_gate)
+                {
+                    _creationFailures[id] = ex.Message;
+                }
             }
         }
 
@@ -967,7 +987,7 @@ public sealed class MarketDataService : IAsyncDisposable
                     state.NextSeedAttempt = now + SeedRetryWait(state.SeedFailures);
                 }
 
-                if (points.Count > 0 && _assets.ContainsKey(state.Asset.Id))
+                if (points.Count > 0 && IsTracked(state))
                 {
                     var latest = state.Latest;
 
@@ -976,7 +996,8 @@ public sealed class MarketDataService : IAsyncDisposable
                     state.Series.Seed(points);
                     if (latest is not null)
                     {
-                        state.Series.Add(latest.Price, latest.Timestamp);
+                        var seededAt = _timeProvider.GetUtcNow();
+                        state.Series.Add(latest.Price, PointTimeOf(latest.Timestamp, seededAt));
                     }
 
                     snapshot = BuildSnapshot(state);
@@ -1475,7 +1496,7 @@ public sealed class MarketDataService : IAsyncDisposable
                     snapshot = ReleaseIfGivenUp(state, seed);
                 }
 
-                if (points.Count >= 2 && _assets.ContainsKey(state.Asset.Id))
+                if (points.Count >= 2 && IsTracked(state))
                 {
                     var latest = state.Latest;
 
@@ -1488,7 +1509,7 @@ public sealed class MarketDataService : IAsyncDisposable
                     seed.Series.Seed(points);
                     if (latest is not null)
                     {
-                        seed.Series.Add(latest.Price, latest.Timestamp);
+                        seed.Series.Add(latest.Price, PointTimeOf(latest.Timestamp, seed.LoadedAt));
                     }
 
                     if (ReferenceEquals(state.Range, seed))
@@ -1667,7 +1688,7 @@ public sealed class MarketDataService : IAsyncDisposable
 
             // A point dated in the future would move the series past the clock, and every correct point after it would be
             // dropped as older until that time came.
-            var pointTime = quote.Timestamp - received > MaxTradeTimeAhead ? received : quote.Timestamp;
+            var pointTime = PointTimeOf(quote.Timestamp, received);
             state.Series.Add(quote.Price, pointTime);
             _history.Record(quote.AssetId, quote.Price, pointTime);
             foreach (var seed in state.RangeSeeds.Values)
@@ -1893,10 +1914,46 @@ public sealed class MarketDataService : IAsyncDisposable
     /// The currency as the provider writes it, or <see langword="null"/> when the provider does not report one or is not
     /// running.
     /// </returns>
-    public string? QuoteCurrencyOf(Asset asset) =>
-        _slots.TryGetValue(asset.ProviderId, out var slot) && slot.Provider is IQuoteCurrencyProvider source
-            ? source.QuoteCurrencyOf(asset)
-            : null;
+    public string? QuoteCurrencyOf(Asset asset)
+    {
+        // The slots change under the gate when a provider is started or retired, and this is asked from the UI thread.
+        ProviderSlot? slot;
+        lock (_gate)
+        {
+            _slots.TryGetValue(asset.ProviderId, out slot);
+        }
+
+        return slot?.Provider is IQuoteCurrencyProvider source ? source.QuoteCurrencyOf(asset) : null;
+    }
+
+    /// <summary>
+    /// Tells whether a state is still the one held for its instrument, which is not so once the instrument was removed
+    /// and added again while a history load was under way.
+    /// </summary>
+    /// <param name="state">
+    /// The state a load was started for.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when the state is the current one of its instrument.
+    /// </returns>
+    private bool IsTracked(AssetState state) =>
+        _assets.TryGetValue(state.Asset.Id, out var current) && ReferenceEquals(current, state);
+
+    /// <summary>
+    /// Gets the time a price is drawn at in a chart: the trade time, unless it lies ahead of the clock, which would move
+    /// the series past it and drop every correct point until that time came.
+    /// </summary>
+    /// <param name="tradeTime">
+    /// The trade time of the quote.
+    /// </param>
+    /// <param name="received">
+    /// The time now.
+    /// </param>
+    /// <returns>
+    /// The time to draw the point at.
+    /// </returns>
+    internal static DateTimeOffset PointTimeOf(DateTimeOffset tradeTime, DateTimeOffset received) =>
+        tradeTime - received > MaxTradeTimeAhead ? received : tradeTime;
 
     /// <summary>
     /// Tells whether the market of an instrument was shut at a time, by the regular hours alone: closed, in its midday break,
@@ -2027,8 +2084,14 @@ public sealed class MarketDataService : IAsyncDisposable
     {
         if (!_slots.TryGetValue(state.Asset.ProviderId, out var slot))
         {
-            return _registry.GetDescriptor(state.Asset.ProviderId) is null
-                ? (AssetHealth.ProviderMissing, null)
+            if (_registry.GetDescriptor(state.Asset.ProviderId) is null)
+            {
+                return (AssetHealth.ProviderMissing, null);
+            }
+
+            // A provider that is wanted but could not be created is not a disabled one.
+            return _creationFailures.TryGetValue(state.Asset.ProviderId, out var creationFailure)
+                ? (AssetHealth.Failed, creationFailure)
                 : (AssetHealth.ProviderDisabled, null);
         }
 
