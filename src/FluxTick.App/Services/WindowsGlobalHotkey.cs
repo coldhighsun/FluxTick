@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using FluxTick.Core.Application;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -80,7 +81,15 @@ public sealed class WindowsGlobalHotkey : IGlobalHotkey
             {
                 if (message.Message == HotkeyMessage)
                 {
-                    Pressed?.Invoke(this, EventArgs.Empty);
+                    try
+                    {
+                        Pressed?.Invoke(this, EventArgs.Empty);
+                    }
+                    catch (Exception ex)
+                    {
+                        // A handler that throws would end this thread and leave the key registered with nobody listening.
+                        Trace.TraceError($"A handler of the boss key failed: {ex}");
+                    }
                 }
             }
 

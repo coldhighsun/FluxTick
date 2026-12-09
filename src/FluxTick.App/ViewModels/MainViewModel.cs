@@ -133,6 +133,11 @@ public sealed partial class MainViewModel : LocalizedViewModel
     private bool _sortRefreshQueued;
 
     /// <summary>
+    /// Whether the portfolio is waiting to be totalled again.
+    /// </summary>
+    private bool _portfolioRefreshQueued;
+
+    /// <summary>
     /// Converts the holdings to the currency of the portfolio total.
     /// </summary>
     private readonly ExchangeRateService _rates;
@@ -2027,8 +2032,27 @@ public sealed partial class MainViewModel : LocalizedViewModel
 
         if (row.HasHolding)
         {
-            RefreshPortfolio();
+            QueuePortfolioRefresh();
         }
+    }
+
+    /// <summary>
+    /// Asks for the portfolio to be totalled again once the updates that are being applied are through, so that a batch of
+    /// quotes for held instruments costs one pass over the rows instead of one each.
+    /// </summary>
+    private void QueuePortfolioRefresh()
+    {
+        if (_portfolioRefreshQueued)
+        {
+            return;
+        }
+
+        _portfolioRefreshQueued = true;
+        Ui.PostBackground(() =>
+        {
+            _portfolioRefreshQueued = false;
+            RefreshPortfolio();
+        });
     }
 
     /// <summary>

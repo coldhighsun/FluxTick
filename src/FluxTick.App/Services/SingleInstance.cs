@@ -213,6 +213,22 @@ public sealed class SingleInstance : IDisposable
     }
 
     /// <summary>
+    /// Raises <see cref="Activated"/>. A handler that throws must not end the listener, or the copies started later could
+    /// no longer bring this one to the front.
+    /// </summary>
+    private void RaiseActivated()
+    {
+        try
+        {
+            Activated?.Invoke(this, EventArgs.Empty);
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceError($"A handler of the activation of the running copy failed: {ex}");
+        }
+    }
+
+    /// <summary>
     /// Accepts one connection after the other and raises <see cref="Activated"/> for each.
     /// </summary>
     /// <returns>
@@ -226,7 +242,7 @@ public sealed class SingleInstance : IDisposable
             {
                 await using var server = new NamedPipeServerStream(_name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await server.WaitForConnectionAsync(_stop.Token);
-                Activated?.Invoke(this, EventArgs.Empty);
+                RaiseActivated();
                 await AcknowledgeAsync(server);
             }
             catch (OperationCanceledException)

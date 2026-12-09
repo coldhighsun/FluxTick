@@ -54,6 +54,8 @@
   "Portfolio_RatesOld": "汇率已有 {0} 天未更新",
   "Settings_ReadFailedTitle": "无法读取设置",
   "Settings_ReadFailedBody": "settings.json 被占用或无法读取，当前使用的是默认设置。在此期间修改不会被保存；文件空闲后，你的下一次修改会重新载入已保存的设置。",
+  "Settings_SaveFailedTitle": "无法保存设置",
+  "Settings_SaveFailedBody": "最近的修改已生效，但无法写入 settings.json，关闭应用后会丢失。请检查文件是否被占用、磁盘是否有空间。",
   "Alert_Repeat": "重复",
   "Alert_RepeatTip": "条件每次重新成立时都提醒;关闭时,报警触发一次后自动停用。",
   "Alert_Save": "保存",

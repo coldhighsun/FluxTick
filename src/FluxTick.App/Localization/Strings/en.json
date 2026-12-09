@@ -54,6 +54,8 @@
   "Portfolio_RatesOld": "exchange rates are {0} days old",
   "Settings_ReadFailedTitle": "Settings could not be read",
   "Settings_ReadFailedBody": "settings.json is locked or unreadable, so the defaults are in use. Changes are not saved while that lasts; once the file is free, your next change loads the saved settings again.",
+  "Settings_SaveFailedTitle": "Settings could not be saved",
+  "Settings_SaveFailedBody": "The last change is in effect, but settings.json could not be written, so it will be lost when the app closes. Check that the file is not locked and the disk has room.",
   "Alert_Repeat": "Repeat",
   "Alert_RepeatTip": "Alert again each time the condition comes true. Otherwise the alert turns itself off after it fires.",
   "Alert_Save": "Save",

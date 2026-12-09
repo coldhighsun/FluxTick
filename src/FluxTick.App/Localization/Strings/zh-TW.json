@@ -54,6 +54,8 @@
   "Portfolio_RatesOld": "匯率已有 {0} 天未更新",
   "Settings_ReadFailedTitle": "無法讀取設定",
   "Settings_ReadFailedBody": "settings.json 被佔用或無法讀取，目前使用的是預設設定。在此期間修改不會被儲存；檔案閒置後，你的下一次修改會重新載入已儲存的設定。",
+  "Settings_SaveFailedTitle": "無法儲存設定",
+  "Settings_SaveFailedBody": "最近的修改已生效，但無法寫入 settings.json，關閉應用程式後會遺失。請檢查檔案是否被佔用、磁碟是否有空間。",
   "Alert_Repeat": "重複",
   "Alert_RepeatTip": "條件每次重新成立時都提醒；關閉時，警示觸發一次後自動停用。",
   "Alert_Save": "儲存",

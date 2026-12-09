@@ -339,6 +339,7 @@ public sealed partial class AddAssetViewModel : LocalizedViewModel
             }
         }
 
+        StopSearch();
         Completed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -376,7 +377,16 @@ public sealed partial class AddAssetViewModel : LocalizedViewModel
     /// Leaves the page without changes.
     /// </summary>
     [RelayCommand]
-    public void Cancel() => Completed?.Invoke(this, EventArgs.Empty);
+    public void Cancel()
+    {
+        StopSearch();
+        Completed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Cancels the search that is under way, so that it does not finish after the page has closed.
+    /// </summary>
+    private void StopSearch() => _searchCts?.Cancel();
 
     /// <summary>
     /// Refreshes the provider list and restarts the search when the asset class changes.
@@ -549,9 +559,10 @@ public sealed partial class AddAssetViewModel : LocalizedViewModel
             // Replaced by a newer search, or the page closed.
             return;
         }
-        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            // A cancellation that nobody asked for is a request that timed out.
+            // Nobody awaits this task, so whatever a provider throws, a timeout (a cancellation that nobody asked for)
+            // included, ends here as a message instead of an unobserved fault.
             _logger.LogWarning(ex, "Search on {Provider} failed", provider.Id);
             var detail = ex.Message;
             ShowMessage(() => Loc.Get("Add_SearchFailed", detail));

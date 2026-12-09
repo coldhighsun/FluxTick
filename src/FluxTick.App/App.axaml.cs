@@ -318,6 +318,20 @@ public sealed partial class App : Application
                     _services.GetService<ILogger<App>>()?.LogWarning(ex, "Could not save the window position on exit");
                 }
 
+                // A slider moved in the last moments is still waiting for its quiet period; save it now as well.
+                try
+                {
+                    // Like the wait below, it must not keep the app from exiting when the save hangs.
+                    if (_services.GetService<SettingsViewModel>()?.FlushPendingAsync().Wait(ExitSaveWait) == false)
+                    {
+                        _services.GetService<ILogger<App>>()?.LogWarning("The pending settings were still being saved on exit");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _services.GetService<ILogger<App>>()?.LogWarning(ex, "Could not save the pending settings on exit");
+                }
+
                 // Changes saved without waiting for them, such as a switch flipped just before exiting, must reach the file
                 // before the process ends. A save that hangs does not keep the app from exiting.
                 try
@@ -396,6 +410,10 @@ public sealed partial class App : Application
                     toasts.Show(Loc.Get("Settings_ReadFailedTitle"), Loc.Get("Settings_ReadFailedBody")));
             }
 
+            // A change that could not be saved is in effect until the app ends; without a word it would be lost at the next start.
+            _settings.SaveFailed += (_, _) => Dispatcher.UIThread.Post(() =>
+                toasts.Show(Loc.Get("Settings_SaveFailedTitle"), Loc.Get("Settings_SaveFailedBody")));
+
             // The alerts of an instrument go along when its data source is changed, with the price levels they had.
             viewModel.AddAsset.AlertsMoved += (_, e) => Dispatcher.UIThread.Post(() =>
                 toasts.Show(Loc.Get("Alert_MovedTitle", e.ProviderName), Loc.Get("Alert_MovedBody", e.Count, e.Symbol)));
@@ -415,7 +433,7 @@ public sealed partial class App : Application
     /// <summary>
     /// Gets a value indicating whether the tray icon exists and the desktop shows it.
     /// </summary>
-    private bool HasTrayIcon => IsTrayIconDefined && TrayAvailability.Detect();
+    private bool HasTrayIcon => IsTrayIconDefined && TrayAvailability.DetectRecent();
 
     /// <summary>
     /// Gets a value indicating whether the application defines a tray icon, whether or not the desktop shows it.
