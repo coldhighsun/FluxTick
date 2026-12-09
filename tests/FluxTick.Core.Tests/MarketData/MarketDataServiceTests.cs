@@ -504,6 +504,21 @@ public class MarketDataServiceTests
     }
 
     /// <summary>
+    /// Verifies an instrument whose provider is wanted but cannot be created shows the failure, not "disabled".
+    /// </summary>
+    [Fact]
+    public async Task ApplyAsync_ProviderCannotBeCreated_MarksAssetsAsFailedWithTheReason()
+    {
+        await using var service = new MarketDataService(new ProviderRegistry([new ThrowingFactory()]), NullLoggerFactory.Instance, _time);
+
+        await service.ApplyAsync(SettingsFor(Btc));
+
+        var snapshot = service.GetSnapshots().Single();
+        snapshot.Health.Should().Be(AssetHealth.Failed);
+        snapshot.HealthDetail.Should().Be("bad option");
+    }
+
+    /// <summary>
     /// Verifies an instrument of a provider that is not installed is marked as missing.
     /// </summary>
     [Fact]
@@ -1481,6 +1496,109 @@ public class MarketDataServiceTests
     }
 
     /// <summary>
+    /// Verifies a trade time well ahead of the clock is drawn at the time of receipt, while a time within a minute of it
+    /// and a past time are kept.
+    /// </summary>
+    /// <param name="offsetMinutes">
+    /// The trade time relative to the clock, in minutes.
+    /// </param>
+    /// <param name="clamped">
+    /// Whether the point is expected at the time of receipt.
+    /// </param>
+    [Theory]
+    [InlineData(480, true)]
+    [InlineData(2, true)]
+    [InlineData(1, false)]
+    [InlineData(0, false)]
+    [InlineData(-30, false)]
+    public void PointTimeOf_TradeTimeAheadOfClock_IsClampedToReceipt(int offsetMinutes, bool clamped)
+    {
+        var received = _time.GetUtcNow();
+        var tradeTime = received.AddMinutes(offsetMinutes);
+
+        var result = MarketDataService.PointTimeOf(tradeTime, received);
+
+        result.Should().Be(clamped ? received : tradeTime);
+    }
+
+    /// <summary>
+    /// Verifies the latest quote put back into the sparkline by a history load is drawn at the time of receipt when its
+    /// trade time lies far ahead of the clock, so that the prices that follow are not dropped as older.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the test is done.
+    /// </returns>
+    [Fact]
+    public async Task Seed_LatestQuoteTradedAheadOfTheClock_DoesNotFreezeTheSparkline()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _crypto.History = [new PricePoint(_time.GetUtcNow().AddMinutes(-2), 1m), new PricePoint(_time.GetUtcNow().AddMinutes(-1), 2m)];
+        _crypto.HistoryHook = async () =>
+        {
+            entered.TrySetResult();
+            await release.Task;
+        };
+        await using var service = NewService();
+        await service.ApplyAsync(SettingsFor(Btc));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var provider = _crypto.Created.Single();
+        provider.Emit(new Quote(Btc.Id, 50m, null, _time.GetUtcNow().AddHours(8)));
+        await WaitUntilAsync(() => service.GetSnapshots().Single().Quote?.Price == 50m);
+
+        release.SetResult();
+        await WaitUntilAsync(() => service.GetSnapshots().Single().Sparkline.Count >= 3);
+        _time.Advance(TimeSpan.FromMinutes(3));
+
+        // A source that stamps its quotes in the wrong time zone keeps them ahead of the clock by the same hours.
+        provider.Emit(new Quote(Btc.Id, 60m, null, _time.GetUtcNow().AddHours(8)));
+        await WaitUntilAsync(() => service.GetSnapshots().Single().Quote?.Price == 60m);
+
+        service.GetSnapshots().Single().Sparkline[^1].Should().Be(60m);
+    }
+
+    /// <summary>
+    /// Verifies a history load that ends after its instrument was removed and added again does not seed the state it
+    /// started for, which nobody shows any more, nor announce it.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the test is done.
+    /// </returns>
+    [Fact]
+    public async Task Seed_InstrumentReplacedDuringTheLoad_IsAppliedOnceToTheCurrentState()
+    {
+        var started = 0;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _crypto.History = [new PricePoint(_time.GetUtcNow().AddMinutes(-2), 1m), new PricePoint(_time.GetUtcNow().AddMinutes(-1), 2m)];
+        _crypto.HistoryHook = async () =>
+        {
+            Interlocked.Increment(ref started);
+            await release.Task;
+        };
+        await using var service = NewService();
+        var seeded = 0;
+        service.SnapshotChanged += (_, s) =>
+        {
+            if (s.Sparkline.Count == 2)
+            {
+                Interlocked.Increment(ref seeded);
+            }
+        };
+        await service.ApplyAsync(SettingsFor(Btc));
+        await WaitUntilAsync(() => Volatile.Read(ref started) == 1);
+
+        await service.ApplyAsync(SettingsFor());
+        await service.ApplyAsync(SettingsFor(Btc));
+        await WaitUntilAsync(() => Volatile.Read(ref started) == 2);
+        release.SetResult();
+        await WaitUntilAsync(() => Volatile.Read(ref seeded) >= 1);
+        await Task.Delay(TimeSpan.FromMilliseconds(300));
+
+        Volatile.Read(ref seeded).Should().Be(1);
+        service.GetSnapshots().Single().Sparkline.Should().Equal(1m, 2m);
+    }
+
+    /// <summary>
     /// Verifies history from the provider seeds the sparkline.
     /// </summary>
     [Fact]
@@ -2012,6 +2130,18 @@ public class MarketDataServiceTests
         /// <inheritdoc />
         public IMarketDataProvider Create(ProviderCreationContext context) =>
             Provider = new FakeProvider(Descriptor, context.Options) { HistoryFailure = failure };
+    }
+
+    /// <summary>
+    /// A factory of the crypto source whose provider cannot be created.
+    /// </summary>
+    private sealed class ThrowingFactory : IMarketDataProviderFactory
+    {
+        /// <inheritdoc />
+        public ProviderDescriptor Descriptor { get; } = new("crypto", "Crypto", "Test", [AssetClass.Crypto], ProviderUpdateMode.Streaming);
+
+        /// <inheritdoc />
+        public IMarketDataProvider Create(ProviderCreationContext context) => throw new InvalidOperationException("bad option");
     }
 
     /// <summary>

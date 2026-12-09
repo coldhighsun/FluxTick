@@ -128,7 +128,10 @@ public abstract class MarketDataProviderBase(ProviderDescriptor descriptor, Time
             Volatile.Write(
                 ref _byKey,
                 next.Values.GroupBy(KeyOf, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.OrdinalIgnoreCase));
-            await OnSubscriptionsChangedAsync(next.Values.ToArray(), added, removed, cancellationToken).ConfigureAwait(false);
+
+            // Disposal ends a change that is under way as well, or it could start something after DisposeCoreAsync ran.
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _shutdown.Token);
+            await OnSubscriptionsChangedAsync(next.Values.ToArray(), added, removed, linked.Token).ConfigureAwait(false);
         }
         finally
         {

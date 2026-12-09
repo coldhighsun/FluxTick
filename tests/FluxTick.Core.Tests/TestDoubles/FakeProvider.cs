@@ -150,11 +150,21 @@ public sealed class FakeProvider(ProviderDescriptor descriptor, ProviderOptions 
     /// </param>
     public void ChangeStatus(ProviderConnectionState state, string? message = null) => SetStatus(state, message);
 
+    /// <summary>
+    /// Gets or sets what runs when the history of the last hour is asked for, before it is answered.
+    /// </summary>
+    public Func<Task>? HistoryHook { get; set; }
+
     /// <inheritdoc />
-    public Task<IReadOnlyList<PricePoint>> GetHistoryAsync(Asset asset, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<PricePoint>> GetHistoryAsync(Asset asset, CancellationToken cancellationToken = default)
     {
         Interlocked.Increment(ref _historyRequests);
-        return HistoryFailure is { } failure ? Task.FromException<IReadOnlyList<PricePoint>>(failure) : Task.FromResult(History);
+        if (HistoryHook is { } hook)
+        {
+            await hook();
+        }
+
+        return HistoryFailure is { } failure ? throw failure : History;
     }
 
     /// <inheritdoc />
@@ -278,6 +288,17 @@ public sealed class FakeProviderFactory : IMarketDataProviderFactory
     public Exception? HistoryFailure { get; set; }
 
     /// <summary>
+    /// Gets or sets what the history of the providers created from now on runs before it is answered, or
+    /// <see langword="null"/>.
+    /// </summary>
+    public Func<Task>? HistoryHook { get; set; }
+
+    /// <summary>
+    /// Gets or sets the history the providers created from now on answer with.
+    /// </summary>
+    public IReadOnlyList<PricePoint> History { get; set; } = [];
+
+    /// <summary>
     /// Gets or sets the exception the providers created from now on fail with when their subscriptions change, or
     /// <see langword="null"/>.
     /// </summary>
@@ -289,7 +310,7 @@ public sealed class FakeProviderFactory : IMarketDataProviderFactory
     /// <inheritdoc />
     public IMarketDataProvider Create(ProviderCreationContext context)
     {
-        var provider = new FakeProvider(Descriptor, context.Options) { HistoryFailure = HistoryFailure, SubscribeFailure = SubscribeFailure, Hours = Hours };
+        var provider = new FakeProvider(Descriptor, context.Options) { HistoryFailure = HistoryFailure, HistoryHook = HistoryHook, History = History, SubscribeFailure = SubscribeFailure, Hours = Hours };
         Created.Add(provider);
         return provider;
     }
