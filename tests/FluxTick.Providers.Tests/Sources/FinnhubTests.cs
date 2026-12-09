@@ -125,4 +125,32 @@ public class FinnhubTests
         request.RequestUri!.AbsoluteUri.Should().EndWith("/api/v1/quote?symbol=AAPL").And.NotContain("secret-key");
         request.Headers.GetValues("X-Finnhub-Token").Should().Equal("secret-key");
     }
+
+    /// <summary>
+    /// Verifies a request the plan refuses part of the way through a batch keeps the prices fetched before it.
+    /// </summary>
+    [Fact]
+    public async Task Provider_LimitReachedPartWay_KeepsThePricesAlreadyFetched()
+    {
+        var requests = 0;
+        var handler = new StubHttpHandler(_ => Interlocked.Increment(ref requests) == 1
+            ? StubHttpHandler.Json(QuoteJson)
+            : new HttpResponseMessage(System.Net.HttpStatusCode.TooManyRequests));
+        await using var provider = new FinnhubProvider(
+            new FinnhubProviderFactory().Descriptor,
+            new Uri("https://api.example.test"),
+            new Uri("ws://127.0.0.1:1/"),
+            "secret-key",
+            TimeSpan.FromSeconds(15),
+            new HttpClient(handler),
+            new FakeTimeProvider(TradingHoursStart),
+            NullLogger.Instance);
+        var apple = new Asset("finnhub", "AAPL", "Apple", AssetClass.Equity);
+        var microsoft = new Asset("finnhub", "MSFT", "Microsoft", AssetClass.Equity);
+
+        await provider.SetSubscriptionsAsync([apple, microsoft]);
+        var quotes = await TestWait.ReadQuotesAsync(provider, 1);
+
+        quotes.Should().ContainSingle().Which.Price.Should().Be(261.74m);
+    }
 }
