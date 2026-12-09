@@ -1887,6 +1887,14 @@ public sealed partial class SettingsViewModel : LocalizedViewModel
     }
 
     /// <summary>
+    /// Saves what waits for a quiet period of the user, so that it is not lost when the app ends first.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the saves ran.
+    /// </returns>
+    public Task FlushPendingAsync() => _opacitySave.FlushAsync();
+
+    /// <summary>
     /// Saves the opacity after the slider settled.
     /// </summary>
     /// <param name="value">

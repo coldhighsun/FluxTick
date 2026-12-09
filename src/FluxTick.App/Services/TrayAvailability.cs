@@ -19,10 +19,21 @@ public static class TrayAvailability
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(2);
 
     /// <summary>
+    /// How long <see cref="DetectRecent"/> keeps a negative answer.
+    /// </summary>
+    private static readonly TimeSpan NegativeKeep = TimeSpan.FromSeconds(10);
+
+    /// <summary>
     /// Whether the desktop was found to show tray icons. Only a positive answer is kept: at sign-in the tray host may start
     /// after this app, so a negative answer is asked again the next time it matters.
     /// </summary>
     private static volatile bool s_shown;
+
+    /// <summary>
+    /// When <see cref="DetectRecent"/> last got a negative answer, in <see cref="Environment.TickCount64"/> milliseconds, or
+    /// zero when it has none.
+    /// </summary>
+    private static long s_negativeAt;
 
     /// <summary>
     /// Asks the desktop whether a tray is available. Windows and macOS always have one; on Linux the session bus is asked
@@ -41,7 +52,34 @@ public static class TrayAvailability
 
         var shown = Probe();
         s_shown = shown;
+
+        // Also what the startup probe found, so that the first ask on the UI thread does not probe again at once.
+        Volatile.Write(ref s_negativeAt, shown ? 0 : Environment.TickCount64);
         return shown;
+    }
+
+    /// <summary>
+    /// Like <see cref="Detect"/>, but a negative answer is kept for a short while. For the callers on the UI thread: each
+    /// ask can take as long as the timeout of the bus, which the window must not wait for with every click on its close
+    /// button.
+    /// </summary>
+    /// <returns>
+    /// <see langword="true"/> when tray icons are shown.
+    /// </returns>
+    public static bool DetectRecent()
+    {
+        if (s_shown)
+        {
+            return true;
+        }
+
+        var now = Environment.TickCount64;
+        if (Volatile.Read(ref s_negativeAt) is var at and > 0 && now - at < NegativeKeep.TotalMilliseconds)
+        {
+            return false;
+        }
+
+        return Detect();
     }
 
     /// <summary>
