@@ -65,6 +65,11 @@ public sealed class SettingsManager(ISettingsStore store, ILogger<SettingsManage
     private volatile bool _loadFailed;
 
     /// <summary>
+    /// Whether the latest save failed, so that <see cref="SaveFailed"/> is raised once for a run of failures.
+    /// </summary>
+    private volatile bool _saveFailed;
+
+    /// <summary>
     /// How long to wait after a failed attempt before the stored settings are read again.
     /// </summary>
     private static readonly TimeSpan RecoveryInterval = TimeSpan.FromSeconds(5);
@@ -94,6 +99,12 @@ public sealed class SettingsManager(ISettingsStore store, ILogger<SettingsManage
     /// Raised after the settings changed. May be raised on any thread.
     /// </summary>
     public event EventHandler? Changed;
+
+    /// <summary>
+    /// Raised when a change could not be saved, once for a run of failures: it is raised again only after a save worked in
+    /// between. The change stays in effect until the app ends. May be raised on any thread.
+    /// </summary>
+    public event EventHandler? SaveFailed;
 
     /// <summary>
     /// Loads the persisted settings, or adopts a fallback when nothing is stored.
@@ -230,14 +241,22 @@ public sealed class SettingsManager(ISettingsStore store, ILogger<SettingsManage
             try
             {
                 await store.SaveAsync(next, cancellationToken).ConfigureAwait(false);
+                _saveFailed = false;
                 if (logger.IsEnabled(LogLevel.Information))
                 {
                     logger.LogInformation("Settings changed and saved: {Changes}", DescribeChanges(before, next));
                 }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
             {
+                // The change is in effect for this run whatever stopped the save: a locked or full disk, or a failing
+                // serializer or secret protector. Callers that do not wait for the save would leave the fault unobserved.
                 logger.LogError(ex, "Failed to save settings");
+                if (!_saveFailed)
+                {
+                    _saveFailed = true;
+                    RaiseSaveFailed();
+                }
             }
 
             return true;
@@ -245,6 +264,21 @@ public sealed class SettingsManager(ISettingsStore store, ILogger<SettingsManage
         finally
         {
             _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Raises <see cref="SaveFailed"/>. A failing listener must not turn a change that is in effect into a failed call.
+    /// </summary>
+    private void RaiseSaveFailed()
+    {
+        try
+        {
+            SaveFailed?.Invoke(this, EventArgs.Empty);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "A listener of the failed settings save failed");
         }
     }
 
