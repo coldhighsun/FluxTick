@@ -35,6 +35,12 @@ internal static class EastmoneyParser
     private static readonly TimeSpan AsiaOffset = TimeSpan.FromHours(8);
 
     /// <summary>
+    /// The latest Unix time in seconds that <see cref="DateTimeOffset.FromUnixTimeSeconds"/> accepts; a larger stamp from
+    /// the service is garbage and is read as no trade time.
+    /// </summary>
+    private const long MaxUnixSeconds = 253402300799;
+
+    /// <summary>
     /// Gets the code the quote service takes for a symbol, which is the symbol itself.
     /// </summary>
     /// <param name="symbol">
@@ -128,7 +134,7 @@ internal static class EastmoneyParser
             }
 
             decimal? previous = JsonValues.TryGetPositiveDecimal(item, "f18", out var close) ? close : null;
-            DateTimeOffset? time = item.TryGetProperty("f124", out var stamp) && stamp.ValueKind == JsonValueKind.Number && stamp.TryGetInt64(out var seconds) && seconds > 0
+            DateTimeOffset? time = item.TryGetProperty("f124", out var stamp) && stamp.ValueKind == JsonValueKind.Number && stamp.TryGetInt64(out var seconds) && seconds > 0 && seconds <= MaxUnixSeconds
                 ? DateTimeOffset.FromUnixTimeSeconds(seconds)
                 : null;
 
@@ -160,7 +166,18 @@ internal static class EastmoneyParser
     /// </returns>
     public static StreamUpdate? ParseStreamUpdate(string json, string symbol)
     {
-        using var document = JsonDocument.Parse(json);
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(json);
+        }
+        catch (JsonException)
+        {
+            // One truncated line must not end the stream; the next message is read as usual.
+            return null;
+        }
+
+        using var _ = document;
         if (document.RootElement.ValueKind != JsonValueKind.Object
             || !document.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
         {
@@ -169,7 +186,8 @@ internal static class EastmoneyParser
 
         decimal? price = JsonValues.TryGetDecimal(data, "f43", out var last) && last > 0 ? last : null;
         decimal? previous = JsonValues.TryGetPositiveDecimal(data, "f60", out var close) ? close : null;
-        DateTimeOffset? time = data.TryGetProperty("f86", out var stamp) && stamp.ValueKind == JsonValueKind.Number && stamp.TryGetInt64(out var seconds) && seconds > 0
+        DateTimeOffset? time = data.TryGetProperty("f86", out var stamp) && stamp.ValueKind == JsonValueKind.Number
+            && stamp.TryGetInt64(out var seconds) && seconds > 0 && seconds <= MaxUnixSeconds
             ? DateTimeOffset.FromUnixTimeSeconds(seconds)
             : null;
         if (time is { } traded && ExchangeOf(symbol) is { } exchange)
