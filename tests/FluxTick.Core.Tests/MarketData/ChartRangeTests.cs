@@ -700,27 +700,11 @@ public class ChartRangeTests
 
         service.SetChartRange(HistoryRange.Day);
 
-        // A retry starts only after the answer before it was dealt with, so each new load tells that the earlier one is over;
-        // this needs no pause to wait out the processing of an answer.
         await WaitUntilAsync(() => Volatile.Read(ref loads) == 1);
-        _time.Advance(TimeSpan.FromSeconds(31));
-        await WaitUntilAsync(() => Volatile.Read(ref loads) == 2);
+        await AdvanceUntilAsync(() => Volatile.Read(ref loads) == 2);
         service.GetSnapshots().Single().Timeline!.Window.Should().Be(TimeSpan.FromHours(1), "an empty answer is asked again");
 
-        // The second load reports itself before its answer is dealt with, and the wait for the next retry is counted from the
-        // moment the answer is dealt with. A step of the clock taken too early is therefore lost, so it is taken again until
-        // the third load starts.
-        var deadline = DateTimeOffset.UtcNow.AddSeconds(5);
-        while (Volatile.Read(ref loads) < 3)
-        {
-            if (DateTimeOffset.UtcNow > deadline)
-            {
-                throw new TimeoutException("The third load did not start in time.");
-            }
-
-            _time.Advance(TimeSpan.FromSeconds(31));
-            await Task.Delay(50);
-        }
+        await AdvanceUntilAsync(() => Volatile.Read(ref loads) == 3);
 
         // The third empty answer is the answer, so the chart is released as it is dealt with.
         await WaitUntilAsync(() => service.GetSnapshots().Single().Timeline!.Window == TimeSpan.FromHours(24));
@@ -1416,6 +1400,32 @@ public class ChartRangeTests
             }
 
             await Task.Delay(20);
+        }
+    }
+
+    /// <summary>
+    /// Moves the clock on in small steps until a condition holds. A load reports itself before its answer is dealt with,
+    /// and the wait for its retry is counted from the moment the answer is dealt with, so a single step of the clock can be
+    /// taken too early and be lost. The steps are small so that the clock does not run past the deadline of a held chart.
+    /// </summary>
+    /// <param name="condition">
+    /// The condition.
+    /// </param>
+    /// <returns>
+    /// A task that completes when it holds, or fails after a few seconds.
+    /// </returns>
+    private async Task AdvanceUntilAsync(Func<bool> condition)
+    {
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(5);
+        while (!condition())
+        {
+            if (DateTimeOffset.UtcNow > deadline)
+            {
+                throw new TimeoutException("The condition did not hold in time.");
+            }
+
+            _time.Advance(TimeSpan.FromSeconds(5));
+            await Task.Delay(50);
         }
     }
 
