@@ -17,7 +17,7 @@
 [![License: MIT](https://img.shields.io/github/license/coldhighsun/FluxTick)](LICENSE)
 [![.NET 11](https://img.shields.io/badge/.NET-11-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/download)
 [![Avalonia](https://img.shields.io/badge/UI-Avalonia-8B44AC)](https://avaloniaui.net/)
-[![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey)](#getting-started)
+[![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey)](#download)
 
 English | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md)
 
@@ -30,6 +30,8 @@ English | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md)
 A lightweight, open-source desktop widget for tracking multiple financial markets at a glance.
 Real-time numbers, tiny sparklines and a floating always-on-top window. Stocks, crypto, forex, indices and
 commodities side by side, from the data sources *you* choose.
+
+**[Download](#download)**: [Windows](#windows) · [macOS](#macos) · [Linux](#linux)
 
 <p align="center">
   <img src="docs/images/en/main-list.png" alt="FluxTick watchlist (list layout)" width="250" />
@@ -53,6 +55,73 @@ commodities side by side, from the data sources *you* choose.
 </p>
 
 > Screenshots use the built-in simulated data source (`--demo`).
+
+## Download
+
+All builds are on the [Releases](https://github.com/coldhighsun/FluxTick/releases) page.
+
+### Windows
+
+Install with winget:
+
+```powershell
+winget install coldhighsun.FluxTick
+```
+
+Or download one of these:
+
+| File | What it is |
+| --- | --- |
+| `FluxTick-<version>-win-x64-setup.exe` | Installer (the same one winget uses). Installs for the current user, no administrator rights needed. Uninstalling keeps your settings in `%APPDATA%\FluxTick`. |
+| `FluxTick-<version>-win-x64-portable.zip` | Portable: a single `FluxTick.exe`. Unzip it anywhere and run it. |
+
+> **Do not mix the portable build and the installed version on the same machine.** Both share the same settings in
+> `%APPDATA%\FluxTick`, and each registers its own *Launch at startup* entry pointing at its own `FluxTick.exe`, so the
+> two will conflict (the wrong copy may start at sign-in, or the entry may be overwritten). The built-in updater also
+> installs the setup program, so a portable copy that updates itself turns into an installed one. Pick one, and
+> uninstall the installed version (or delete the portable folder) before switching.
+
+The installer and the portable build are not code-signed, so Windows SmartScreen may warn on first run.
+
+On Windows, FluxTick looks for a newer release when it starts and about once a day while it runs (stable releases only, pre-releases are ignored). It then offers to download, verify and install the new setup program, and starts again when done. This can be turned off under Settings → About.
+
+### macOS
+
+Apple Silicon (M1 and later) with macOS 12 or later; there is no Intel build.
+
+Install with Homebrew:
+
+```bash
+brew install --cask coldhighsun/tap/fluxtick
+```
+
+The app opens right away, and `brew upgrade` installs new stable releases.
+
+Or download `FluxTick-<version>-osx-arm64.dmg`. The build is signed ad hoc only (no Apple Developer ID, not notarized),
+so macOS Gatekeeper blocks it on first launch ("cannot be opened because the developer cannot be verified" or "is
+damaged"). Approve it once:
+
+1. Open the `.dmg` and drag `FluxTick.app` to `Applications`.
+2. Open FluxTick from `Applications`. macOS refuses and shows a warning.
+3. Open *System Settings → Privacy & Security*, scroll to the message about FluxTick and click *Open Anyway*, then
+   confirm. (On macOS 14 and older, right-click the app and choose *Open* instead; macOS 15 removed that shortcut.)
+
+Alternatively, remove the quarantine flag in a terminal before the first launch:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/FluxTick.app
+```
+
+See also [macOS notes](#macos-notes).
+
+### Linux
+
+Download `FluxTick-<version>-linux-x64.zip`, which contains a single `FluxTick` executable, then unzip and run it:
+
+```bash
+unzip FluxTick-*-linux-x64.zip
+./FluxTick
+```
 
 ## Features
 
@@ -126,101 +195,6 @@ pick it in the *Add instrument* window or drag the sources into your order of pr
 
 ## Getting started
 
-### Download
-
-Grab the latest build from the [Releases](https://github.com/coldhighsun/FluxTick/releases) page:
-
-- **Windows:** `FluxTick-<version>-win-x64-setup.exe` installs for the current user (no administrator rights needed).
-  Uninstalling keeps your settings in `%APPDATA%\FluxTick`.
-- **Windows (portable):** `FluxTick-<version>-win-x64-portable.zip` contains a single `FluxTick.exe`; unzip it anywhere and run it, no installation needed.
-- **Linux:** `FluxTick-<version>-linux-x64.zip` contains a single `FluxTick` executable.
-- **macOS (Apple Silicon):** `FluxTick-<version>-osx-arm64.dmg` contains `FluxTick.app`; see [macOS installation](#macos-installation) below.
-- **macOS (Homebrew):** `brew install --cask coldhighsun/tap/fluxtick`
-
-> **Do not mix the portable build and the installed version on the same machine.** Both share the same settings in
-> `%APPDATA%\FluxTick`, and each registers its own *Launch at startup* entry pointing at its own `FluxTick.exe`, so the
-> two will conflict (the wrong copy may start at sign-in, or the entry may be overwritten). The built-in updater also
-> installs the setup program, so a portable copy that updates itself turns into an installed one. Pick one, and
-> uninstall the installed version (or delete the portable folder) before switching.
-
-The installer and the portable build are not code-signed, so Windows SmartScreen may warn on first run.
-
-#### macOS installation
-
-The macOS build is signed ad hoc only: it has no Apple Developer ID signature and is not notarized. macOS Gatekeeper
-therefore blocks it on first launch ("cannot be opened because the developer cannot be verified" or "is damaged"). It
-does not run by double-click right away; approve it once:
-
-1. Open the `.dmg` and drag `FluxTick.app` to `Applications`.
-2. Open FluxTick from `Applications`. macOS refuses and shows a warning.
-3. Open *System Settings → Privacy & Security*, scroll to the message about FluxTick and click *Open Anyway*, then
-   confirm. (On macOS 14 and older, right-click the app and choose *Open* instead; macOS 15 removed that shortcut.)
-
-With Homebrew the quarantine flag is removed for you, so the app opens right away:
-
-```bash
-brew install --cask coldhighsun/tap/fluxtick
-```
-
-`brew upgrade` then installs new stable releases.
-
-Alternatively, remove the quarantine flag in a terminal before the first launch:
-
-```bash
-xattr -dr com.apple.quarantine /Applications/FluxTick.app
-```
-
-Things to know on macOS:
-
-- Only Apple Silicon (M1 and later) is built, there is no Intel build. macOS 12 or later is required.
-- The boss-key hotkey works as on Windows, with *Win* meaning the Command key and *Alt* the Option key (stored as `Win` and `Alt` in the settings file); it needs no extra permission. Clicking the menu bar icon opens the
-  instrument list; its *Show / hide*, *Settings* and *Exit* entries sit at the bottom of the list, as
-  the icon has no menu of its own.
-- *Launch at startup* adds a launch agent (`~/Library/LaunchAgents/io.github.coldhighsun.FluxTick.plist`) that starts
-  the app at login. It is available only when FluxTick runs from a fixed location such as `Applications`, not from the
-  mounted `.dmg` or a quarantined download, and the entry is repointed at the running app if you move it.
-- API keys are encrypted with a key kept in the macOS Keychain (see *API keys* below); the settings and logs live in
-  `~/.config/FluxTick`.
-- The app is a single self-extracting file, so the very first launch can take a few seconds longer.
-- Updates are not installed automatically: FluxTick downloads and verifies the new `.dmg` and tells you; replace the app
-  in `Applications` yourself.
-
-On Windows, FluxTick looks for a newer release when it starts and about once a day while it runs (stable releases only, pre-releases are ignored). It then offers to download, verify and install the new setup program, and starts again when done. This can be turned off under Settings → About.
-
-### Run from source
-
-Requires the [.NET 11 SDK](https://dotnet.microsoft.com/download).
-
-```bash
-dotnet run --project src/FluxTick.App
-```
-
-Try it without network access:
-
-```bash
-dotnet run --project src/FluxTick.App -- --demo
-```
-
-### Inspect stored price history
-
-The price history is kept in binary files under `%APPDATA%\FluxTick\history` (`~/.config/FluxTick/history` elsewhere). `--dump-history` prints one of them as CSV (`time_utc,price`) and exits without starting the app; with no file it lists the history files and their record counts. The file is a path, or relative to the history folder.
-
-```bash
-dotnet run --project src/FluxTick.App -- --dump-history
-dotnet run --project src/FluxTick.App -- --dump-history binance/q-BTCUSDT.bin > btc.csv
-```
-
-An installed copy takes the same option: `FluxTick.exe --dump-history <file>`.
-
-### Build a single-file executable
-
-```bash
-dotnet publish src/FluxTick.App -c Release -r win-x64 -o publish
-```
-
-Use `linux-x64`, `osx-arm64` and so on for other platforms. The result is a self-contained `FluxTick` /
-`FluxTick.exe`.
-
 ### Use it
 
 | Action | How |
@@ -266,6 +240,54 @@ Some data sources need an API key (Eulerpool, Twelve Data, Finnhub and Massive; 
 - **Limits:** DPAPI and the Keychain do not stop other programs running as your user from reading a key, and a key is visible in memory while the app runs. Do not share `settings.json` or paste it into an issue; remove the key first.
 - **If a key cannot be opened** (the file was copied to another account or machine, or is damaged), the data source asks for the key again. The old text stays in the file while the source is on, so an unrelated change does not lose it; entering a new key replaces it, and switching the source off lets go of it.
 - **Restore defaults** on a data source keeps its keys.
+
+### macOS notes
+
+- The boss-key hotkey works as on Windows, with *Win* meaning the Command key and *Alt* the Option key (stored as `Win` and `Alt` in the settings file); it needs no extra permission. Clicking the menu bar icon opens the
+  instrument list; its *Show / hide*, *Settings* and *Exit* entries sit at the bottom of the list, as
+  the icon has no menu of its own.
+- *Launch at startup* adds a launch agent (`~/Library/LaunchAgents/io.github.coldhighsun.FluxTick.plist`) that starts
+  the app at login. It is available only when FluxTick runs from a fixed location such as `Applications`, not from the
+  mounted `.dmg` or a quarantined download, and the entry is repointed at the running app if you move it.
+- API keys are encrypted with a key kept in the macOS Keychain (see *API keys* below); the settings and logs live in
+  `~/.config/FluxTick`.
+- The app is a single self-extracting file, so the very first launch can take a few seconds longer.
+- Updates are not installed automatically: FluxTick downloads and verifies the new `.dmg` and tells you; replace the app
+  in `Applications` yourself.
+
+### Run from source
+
+Requires the [.NET 11 SDK](https://dotnet.microsoft.com/download).
+
+```bash
+dotnet run --project src/FluxTick.App
+```
+
+Try it without network access:
+
+```bash
+dotnet run --project src/FluxTick.App -- --demo
+```
+
+### Inspect stored price history
+
+The price history is kept in binary files under `%APPDATA%\FluxTick\history` (`~/.config/FluxTick/history` elsewhere). `--dump-history` prints one of them as CSV (`time_utc,price`) and exits without starting the app; with no file it lists the history files and their record counts. The file is a path, or relative to the history folder.
+
+```bash
+dotnet run --project src/FluxTick.App -- --dump-history
+dotnet run --project src/FluxTick.App -- --dump-history binance/q-BTCUSDT.bin > btc.csv
+```
+
+An installed copy takes the same option: `FluxTick.exe --dump-history <file>`.
+
+### Build a single-file executable
+
+```bash
+dotnet publish src/FluxTick.App -c Release -r win-x64 -o publish
+```
+
+Use `linux-x64`, `osx-arm64` and so on for other platforms. The result is a self-contained `FluxTick` /
+`FluxTick.exe`.
 
 ## Project layout
 

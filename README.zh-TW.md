@@ -17,7 +17,7 @@
 [![License: MIT](https://img.shields.io/github/license/coldhighsun/FluxTick)](LICENSE)
 [![.NET 11](https://img.shields.io/badge/.NET-11-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/download)
 [![Avalonia](https://img.shields.io/badge/UI-Avalonia-8B44AC)](https://avaloniaui.net/)
-[![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey)](#快速開始)
+[![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey)](#下載)
 
 [English](README.md) | [简体中文](README.zh-CN.md) | 繁體中文
 
@@ -29,6 +29,8 @@
 
 一款輕量、開源的桌面小工具，讓你一眼掌握多個金融市場的行情。
 即時數字、迷你走勢圖和置頂浮動視窗；股票、加密貨幣、外匯、指數與大宗商品並列顯示，資料來源由*你*自己選擇。
+
+**[下載](#下載)**：[Windows](#windows) · [macOS](#macos) · [Linux](#linux)
 
 <p align="center">
   <img src="docs/images/zh-TW/main-list.png" alt="FluxTick 自選清單（清單版面）" width="250" />
@@ -52,6 +54,70 @@
 </p>
 
 > 截圖使用內建的模擬資料來源（`--demo`）。
+
+## 下載
+
+所有版本都在 [Releases](https://github.com/coldhighsun/FluxTick/releases) 頁面。
+
+### Windows
+
+使用 winget 安裝：
+
+```powershell
+winget install coldhighsun.FluxTick
+```
+
+或下載以下檔案之一：
+
+| 檔案 | 說明 |
+| --- | --- |
+| `FluxTick-<版本>-win-x64-setup.exe` | 安裝程式（與 winget 使用的是同一個）。為目前使用者安裝，無需管理員權限；解除安裝時保留 `%APPDATA%\FluxTick` 中的設定。支援英文、簡體中文和繁體中文。 |
+| `FluxTick-<版本>-win-x64-portable.zip` | 可攜版：只有一個 `FluxTick.exe`，解壓縮到任意位置即可執行。 |
+
+> **請勿在同一台電腦上同時使用可攜版和安裝版。** 兩者共用 `%APPDATA%\FluxTick` 中的設定，並且各自註冊指向自己
+> `FluxTick.exe` 的*開機自動啟動*項，會互相衝突（登入時可能啟動了錯誤的那一份，或啟動項被覆蓋）。內建更新功能
+> 下載的是安裝程式，可攜版自動更新後也會變成安裝版。請二選一；切換前先解除安裝安裝版（或刪除可攜版資料夾）。
+
+安裝程式和可攜版均未做程式碼簽署，首次執行時 Windows SmartScreen 可能會提示。
+
+Windows 上，FluxTick 在啟動時以及執行期間約每天一次檢查新版本（僅檢查正式版，忽略預先發佈版），並提示下載、驗證並安裝新的安裝程式，完成後自動重新啟動。可在 設定 → 關於 中關閉。
+
+### macOS
+
+需要 Apple Silicon（M1 及更新）和 macOS 12 或更高版本，沒有 Intel 版本。
+
+使用 Homebrew 安裝：
+
+```bash
+brew install --cask coldhighsun/tap/fluxtick
+```
+
+安裝後可直接打開，`brew upgrade` 即可升級到新的穩定版。
+
+或下載 `FluxTick-<版本>-osx-arm64.dmg`。該版本僅做了 ad-hoc 簽署（沒有 Apple Developer ID 簽署，也未經公證），因此 macOS
+的 Gatekeeper 會在首次啟動時攔截（提示「無法打開，因為無法驗證開發者」或「已損毀」），需要手動放行一次：
+
+1. 打開 `.dmg`，把 `FluxTick.app` 拖到「應用程式」。
+2. 從「應用程式」中打開 FluxTick，macOS 會拒絕並彈出提示。
+3. 打開*系統設定 → 隱私權與安全性*，捲動到關於 FluxTick 的提示，點擊*仍要打開*並確認。（macOS 14 及更早版本也可以
+   按右鍵點擊應用程式選擇*打開*；macOS 15 起已移除該方式。）
+
+也可以在首次啟動前，在終端機中移除隔離屬性：
+
+```bash
+xattr -dr com.apple.quarantine /Applications/FluxTick.app
+```
+
+另見 [macOS 注意事項](#macos-注意事項)。
+
+### Linux
+
+下載 `FluxTick-<版本>-linux-x64.zip`（內含一個 `FluxTick` 可執行檔），解壓縮後執行：
+
+```bash
+unzip FluxTick-*-linux-x64.zip
+./FluxTick
+```
 
 ## 功能特色
 
@@ -116,92 +182,6 @@
 
 ## 快速開始
 
-### 下載
-
-從 [Releases](https://github.com/coldhighsun/FluxTick/releases) 頁面取得最新版本：
-
-- **Windows：** `FluxTick-<版本>-win-x64-setup.exe` 為目前使用者安裝（無需管理員權限）。解除安裝時會保留 `%APPDATA%\FluxTick` 中的設定。安裝程式支援英文、簡體中文和繁體中文。
-- **Windows（可攜版）：** `FluxTick-<版本>-win-x64-portable.zip` 內只有一個 `FluxTick.exe`，解壓縮到任意位置即可執行，無需安裝。
-- **Linux：** `FluxTick-<版本>-linux-x64.zip` 內只有一個 `FluxTick` 可執行檔。
-- **macOS（Apple Silicon）：** `FluxTick-<版本>-osx-arm64.dmg` 內含 `FluxTick.app`，參見下方 [macOS 安裝](#macos-安裝)。
-- **macOS（Homebrew）：** `brew install --cask coldhighsun/tap/fluxtick`
-
-> **請勿在同一台電腦上同時使用可攜版和安裝版。** 兩者共用 `%APPDATA%\FluxTick` 中的設定，並且各自註冊指向自己
-> `FluxTick.exe` 的*開機自動啟動*項，會互相衝突（登入時可能啟動了錯誤的那一份，或啟動項被覆蓋）。內建更新功能
-> 下載的是安裝程式，可攜版自動更新後也會變成安裝版。請二選一；切換前先解除安裝安裝版（或刪除可攜版資料夾）。
-
-安裝程式和可攜版均未做程式碼簽署，首次執行時 Windows SmartScreen 可能會提示。
-
-#### macOS 安裝
-
-macOS 版本僅做了 ad-hoc 簽署：沒有 Apple Developer ID 簽署，也未經公證。因此 macOS 的 Gatekeeper 會在首次啟動時攔截
-（提示「無法打開，因為無法驗證開發者」或「已損毀」），不能直接雙擊執行，需要手動放行一次：
-
-1. 打開 `.dmg`，把 `FluxTick.app` 拖到「應用程式」。
-2. 從「應用程式」中打開 FluxTick，macOS 會拒絕並彈出提示。
-3. 打開*系統設定 → 隱私權與安全性*，捲動到關於 FluxTick 的提示，點擊*仍要打開*並確認。（macOS 14 及更早版本也可以
-   按右鍵點擊應用程式選擇*打開*；macOS 15 起已移除該方式。）
-
-透過 Homebrew 安裝會自動移除隔離屬性，安裝後可直接打開：
-
-```bash
-brew install --cask coldhighsun/tap/fluxtick
-```
-
-之後 `brew upgrade` 即可升級到新的穩定版。
-
-也可以在首次啟動前，在終端機中移除隔離屬性：
-
-```bash
-xattr -dr com.apple.quarantine /Applications/FluxTick.app
-```
-
-macOS 上的注意事項：
-
-- 僅建置 Apple Silicon（M1 及更新），沒有 Intel 版本；需要 macOS 12 或更高版本。
-- 老闆鍵的用法與 Windows 相同，其中 *Win* 指 Command 鍵，*Alt* 指 Option 鍵（在設定檔中仍存為 `Win` 和 `Alt`），不需要額外授權。點擊選單列圖示會彈出資產清單，圖示本身沒有選單，
-  *顯示/隱藏*、*設定*和*結束*放在清單底部。
-- *開機自動啟動*會在 `~/Library/LaunchAgents/io.github.coldhighsun.FluxTick.plist` 建立一個啟動代理，登入時啟動應用程式。
-  僅當 FluxTick 從固定位置（如「應用程式」）執行時可用，從掛載的 `.dmg` 或被隔離的下載檔案中執行時無法使用；移動應用程式後，該項會自動改指向目前執行的應用程式。
-- API Key 使用儲存在 macOS 鑰匙圈中的金鑰加密（見下文「API Key」一節）；設定和記錄檔在 `~/.config/FluxTick`。
-- 程式是單檔自解壓縮，首次啟動可能多花幾秒。
-- 更新不會自動安裝：FluxTick 只下載並驗證新的 `.dmg` 並提示你，需自行取代「應用程式」中的 app。
-
-Windows 上，FluxTick 在啟動時以及執行期間約每天一次檢查新版本（僅檢查正式版，忽略預先發佈版），並提示下載、驗證並安裝新的安裝程式，完成後自動重新啟動。可在 設定 → 關於 中關閉。
-
-### 從原始碼執行
-
-需要 [.NET 11 SDK](https://dotnet.microsoft.com/download)。
-
-```bash
-dotnet run --project src/FluxTick.App
-```
-
-無需連網也可以體驗：
-
-```bash
-dotnet run --project src/FluxTick.App -- --demo
-```
-
-### 檢視已儲存的歷史報價
-
-歷史報價以二進位檔案儲存在 `%APPDATA%\FluxTick\history`（其他系統為 `~/.config/FluxTick/history`）。`--dump-history` 會把其中一個檔案以 CSV（`time_utc,price`）輸出並結束，不會啟動應用程式；不帶檔案參數時，列出歷史檔案及其記錄數。檔案參數可以是路徑，也可以是相對歷史資料夾的路徑。
-
-```bash
-dotnet run --project src/FluxTick.App -- --dump-history
-dotnet run --project src/FluxTick.App -- --dump-history binance/q-BTCUSDT.bin > btc.csv
-```
-
-已安裝的版本同樣支援：`FluxTick.exe --dump-history <檔案>`。
-
-### 建置單檔可執行程式
-
-```bash
-dotnet publish src/FluxTick.App -c Release -r win-x64 -o publish
-```
-
-其他平台請使用 `linux-x64`、`osx-arm64` 等執行階段識別碼。產物是自包含的 `FluxTick` / `FluxTick.exe`。
-
 ### 使用方法
 
 | 操作 | 方式 |
@@ -247,6 +227,49 @@ dotnet publish src/FluxTick.App -c Release -r win-x64 -o publish
 - **侷限：** DPAPI 和鑰匙圈無法阻止以同一使用者身分執行的其他程式讀取 Key，程式執行期間 Key 也會以明文存在於記憶體中。請不要分享 `settings.json`，也不要把它貼到 Issue 裡；貼之前請先刪掉 Key。
 - **Key 無法解開時**（檔案被複製到其他帳戶或電腦，或檔案損毀），資料來源會要求重新填寫。資料來源保持啟用期間，檔案中的舊內容會保留，所以不相關的設定變更不會讓它遺失；填入新 Key 會取代它，關閉該資料來源則會放棄它。
 - 資料來源的*恢復預設*會保留其中的 Key。
+
+### macOS 注意事項
+
+- 老闆鍵的用法與 Windows 相同，其中 *Win* 指 Command 鍵，*Alt* 指 Option 鍵（在設定檔中仍存為 `Win` 和 `Alt`），不需要額外授權。點擊選單列圖示會彈出資產清單，圖示本身沒有選單，
+  *顯示/隱藏*、*設定*和*結束*放在清單底部。
+- *開機自動啟動*會在 `~/Library/LaunchAgents/io.github.coldhighsun.FluxTick.plist` 建立一個啟動代理，登入時啟動應用程式。
+  僅當 FluxTick 從固定位置（如「應用程式」）執行時可用，從掛載的 `.dmg` 或被隔離的下載檔案中執行時無法使用；移動應用程式後，該項會自動改指向目前執行的應用程式。
+- API Key 使用儲存在 macOS 鑰匙圈中的金鑰加密（見下文「API Key」一節）；設定和記錄檔在 `~/.config/FluxTick`。
+- 程式是單檔自解壓縮，首次啟動可能多花幾秒。
+- 更新不會自動安裝：FluxTick 只下載並驗證新的 `.dmg` 並提示你，需自行取代「應用程式」中的 app。
+
+### 從原始碼執行
+
+需要 [.NET 11 SDK](https://dotnet.microsoft.com/download)。
+
+```bash
+dotnet run --project src/FluxTick.App
+```
+
+無需連網也可以體驗：
+
+```bash
+dotnet run --project src/FluxTick.App -- --demo
+```
+
+### 檢視已儲存的歷史報價
+
+歷史報價以二進位檔案儲存在 `%APPDATA%\FluxTick\history`（其他系統為 `~/.config/FluxTick/history`）。`--dump-history` 會把其中一個檔案以 CSV（`time_utc,price`）輸出並結束，不會啟動應用程式；不帶檔案參數時，列出歷史檔案及其記錄數。檔案參數可以是路徑，也可以是相對歷史資料夾的路徑。
+
+```bash
+dotnet run --project src/FluxTick.App -- --dump-history
+dotnet run --project src/FluxTick.App -- --dump-history binance/q-BTCUSDT.bin > btc.csv
+```
+
+已安裝的版本同樣支援：`FluxTick.exe --dump-history <檔案>`。
+
+### 建置單檔可執行程式
+
+```bash
+dotnet publish src/FluxTick.App -c Release -r win-x64 -o publish
+```
+
+其他平台請使用 `linux-x64`、`osx-arm64` 等執行階段識別碼。產物是自包含的 `FluxTick` / `FluxTick.exe`。
 
 ## 專案結構
 
