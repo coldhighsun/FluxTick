@@ -120,6 +120,18 @@ jobs:
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
 
+  # Submits the new version to microsoft/winget-pkgs. Pre-releases are skipped.
+  winget:
+    name: winget
+    needs: release
+    if: ${{ !contains(github.ref_name, '-') }}
+    uses: ./.github/workflows/winget.yml
+    with:
+      tag: ${{ github.ref_name }}
+      submit: true
+    secrets:
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+
   # Updates the Homebrew cask in coldhighsun/homebrew-tap. Pre-releases are skipped, like the in-app updater does.
   # HOMEBREW_TAP_TOKEN is a PAT with write access to contents of the tap repository.
   homebrew:

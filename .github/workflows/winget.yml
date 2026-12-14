@@ -1,0 +1,107 @@
+name: winget
+
+# Submits a released version to microsoft/winget-pkgs. Called by the release workflow, or run by hand to retry
+# a failed submission or to preview the manifests (submit off).
+# WINGET_TOKEN is a classic PAT with the public_repo scope; wingetcreate does not support fine-grained tokens.
+# If a submission fails because the winget-pkgs fork cannot be synced, use "Sync fork" on the fork and run again.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag, e.g. v1.2.3
+        type: string
+        required: true
+      submit:
+        description: Open the pull request in microsoft/winget-pkgs
+        type: boolean
+        default: false
+    secrets:
+      WINGET_TOKEN:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, e.g. v1.2.3
+        type: string
+        required: true
+      submit:
+        description: Open the pull request in microsoft/winget-pkgs
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  submit:
+    name: Submit manifest
+    runs-on: windows-latest
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Check the tag
+        shell: pwsh
+        run: |
+          if ($env:TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw "'$env:TAG' is not a stable release tag" }
+
+      # Always the latest release, checked against the digest GitHub publishes for the asset.
+      - name: Download wingetcreate
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $release = Invoke-RestMethod https://api.github.com/repos/microsoft/winget-create/releases/latest `
+            -Headers @{ Authorization = "Bearer $env:GH_TOKEN" }
+          $asset = $release.assets | Where-Object name -eq 'wingetcreate.exe'
+          if (-not $asset) { throw "Release $($release.tag_name) has no wingetcreate.exe" }
+          Write-Host "wingetcreate $($release.tag_name)"
+          Invoke-WebRequest $asset.browser_download_url -OutFile wingetcreate.exe
+          if ("sha256:$((Get-FileHash wingetcreate.exe -Algorithm SHA256).Hash)" -ne $asset.digest) {
+            throw 'wingetcreate.exe does not match the release digest'
+          }
+
+      - name: Update manifest
+        shell: pwsh
+        env:
+          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          SUBMIT: ${{ inputs.submit }}
+          GH_TOKEN: ${{ github.token }}
+          # Lets the exe run on a newer .NET if the runner image lacks the one it was built for.
+          DOTNET_ROLL_FORWARD: Major
+        run: |
+          # Without a token, wingetcreate would wait for an interactive sign-in until the job times out.
+          if ($env:SUBMIT -eq 'true' -and -not $env:WINGET_CREATE_GITHUB_TOKEN) { throw 'WINGET_TOKEN is not set' }
+          $version = $env:TAG.Substring(1)
+          $url = "https://github.com/coldhighsun/FluxTick/releases/download/$env:TAG/FluxTick-$env:TAG-win-x64-setup.exe"
+          $arguments = 'update', 'coldhighsun.FluxTick', '--version', $version, '--urls', $url, '--out', 'manifests'
+          $submit = $env:SUBMIT -eq 'true'
+
+          # wingetcreate opens another pull request on every run, so a rerun must look for an open one first.
+          if ($submit) {
+            $json = gh pr list --repo microsoft/winget-pkgs --state open --search "coldhighsun.FluxTick $version in:title" --json 'title,url'
+            if ($LASTEXITCODE -ne 0) { throw 'Could not list the pull requests of microsoft/winget-pkgs' }
+            $existing = $json | ConvertFrom-Json |
+              Where-Object title -Match "coldhighsun\.FluxTick version $([regex]::Escape($version))$"
+            if ($existing) {
+              Write-Host "::notice::Not submitting, a pull request is already open: $($existing.url -join ', ')"
+              $submit = $false
+            }
+          }
+
+          if ($submit) { $arguments += '--submit', '--no-open' }
+          .\wingetcreate.exe @arguments | Tee-Object -Variable output
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # wingetcreate exits with 0 when GitHub rejects the pull request, so require its link.
+          if ($submit -and ($output -join "`n") -notmatch 'https://github\.com/microsoft/winget-pkgs/pull/\d+') {
+            throw 'wingetcreate did not report a pull request'
+          }
+
+      # Also after a failed submission, when the manifests are needed most.
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: winget-manifests
+          path: manifests
+          if-no-files-found: warn
+          overwrite: true
